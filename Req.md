@@ -1,0 +1,229 @@
+# Book Writer: Requirements and Tech Stack
+
+Version 0.1 (draft), 5 December 2026
+Project name: Lekhani
+
+## 1. Goal
+
+A lightweight, offline-first, cross-platform application for writing books, with flexible chapter ordering, live preview and safe storage of the manuscript.
+
+## 2. Assumptions to confirm
+
+| Topic | Default in this document |
+|---|---|
+| Platforms at launch | Windows, macOS, Linux |
+| Mobile (Android, iOS) | Later phase |
+| Manuscript format | Markdown files |
+| Users | Single writer, no account needed |
+| Language and script | English first, Unicode throughout |
+
+## 3. Functional requirements
+
+Priority: **M** = first release, **S** = soon after, **L** = later.
+
+### Books and chapters
+
+| ID | Requirement | Priority |
+|---|---|---|
+| F1 | Create, open and rename a book | M |
+| F2 | Add a chapter at the end or between any two chapters | M |
+| F3 | Reorder chapters by drag and drop, and with up/down controls | M |
+| F4 | Renumber chapters automatically, with a configurable start (0 or 1) | M |
+| F5 | Rename chapters | M |
+| F6 | Remove a chapter to a trash, with restore and permanent delete | M |
+| F7 | Show word count per chapter and for the whole book | M |
+| F8 | Group chapters into parts, and split chapters into scenes | L |
+| F9 | Give each chapter a status and synopsis | S |
+
+### Writing and preview
+
+| ID | Requirement | Priority |
+|---|---|---|
+| W1 | Read, Write and Split modes | M |
+| W2 | Live preview while writing | M |
+| W3 | Focus mode and collapsible sidebar | M |
+| W4 | Autosave (can be switched off) and manual save, with visible save state | M |
+| W5 | Undo and redo | M |
+| W6 | Light and dark themes, adjustable font and line width | M |
+| W7 | Spell check | S |
+| W8 | Typewriter scrolling | L |
+
+### Search and revision
+
+| ID | Requirement | Priority |
+|---|---|---|
+| R1 | Search across the whole book | M |
+| R2 | Version history per chapter, with restore | M |
+| R3 | Side-by-side comparison of versions | S |
+| R4 | Find and replace across the book, with preview | S |
+| R5 | Comments and annotations | L |
+
+### Notes and planning
+
+| ID | Requirement | Priority |
+|---|---|---|
+| N1 | World notes and to-do notes | M |
+| N2 | Story bible: characters, places, timeline | S |
+| N3 | Links from chapter text to notes | L |
+| N4 | Word goals, deadlines and writing streaks | S |
+
+### Export and backup
+
+| ID | Requirement | Priority |
+|---|---|---|
+| E1 | Export the book as one Markdown file | M |
+| E2 | Print and save as PDF | M |
+| E3 | Export EPUB and DOCX | S |
+| E4 | Title page, front matter and table of contents | S |
+| E5 | Automatic local backups | M |
+| E6 | Import existing Markdown files as chapters | S |
+| E7 | Sync between devices | L |
+| E8 | Optional encryption | L |
+
+### AI agents
+
+Lets the writer use their own agent, such as Claude Code or Codex.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| A1 | Refresh the screen when files change on disk, without losing unsaved text | L |
+| A2 | Instructions file in the book folder (`CLAUDE.md`, `AGENTS.md`) explaining its rules | L |
+| A3 | MCP server on the Rust core to list, read, add, move, edit and search chapters | L |
+| A4 | Save a version before an agent changes a chapter, record its source, and allow restore | L |
+| A5 | Agent access is off by default, with a clear notice that manuscript text is sent to the AI provider | L |
+| A6 | Limit agents to the open book; permanent delete is not available to them | L |
+| A7 | Assistant panel inside the app, with changes to accept or reject (only if there is demand) | L |
+
+- A4 depends on version history (R2).
+- A3 needs a file lock shared between processes, so the app and the server cannot rewrite `book.json` at once.
+- Before A7, check each provider's terms, especially on using a personal subscription login from another app.
+- A4 to A6 apply to any agent access that the app provides. An agent that the writer runs directly on the folder is outside the app's control.
+
+## 4. Non-functional requirements
+
+| Area | Target (goals to measure, not guarantees) |
+|---|---|
+| Installer size | Under 20 MB, without Pandoc |
+| Memory | Under 200 MB with a 150,000-word book open |
+| Startup | Under 1 second on a typical laptop |
+| Typing | No visible lag in a 10,000-word chapter |
+| Offline | All writing features work without internet |
+| Data safety | Atomic saves; no silent data loss |
+| Privacy | No telemetry by default |
+| Accessibility | Full keyboard use, including reordering |
+
+## 5. Tech stack
+
+| Layer | Choice | Notes |
+|---|---|---|
+| App framework | Tauri 2 | Uses the system webview |
+| Backend | Rust | Exposed to the UI as Tauri commands |
+| UI | React, TypeScript, Vite | Static build, no server-side rendering |
+| Editor | CodeMirror 6 | Edits Markdown source directly |
+| Preview | markdown-it, with HTML sanitising | Updates after a short typing pause |
+| Drag and drop | dnd-kit | Sortable chapter list |
+| UI state | Zustand | |
+| Database | SQLite with FTS5 | Search index and history |
+| Export | Print CSS for PDF; Pandoc for EPUB and DOCX | Pandoc is an optional install |
+| Tests | Vitest, `cargo test` | |
+
+**Editor choice:** earlier discussion suggested TipTap. This draft uses CodeMirror 6 because Markdown is the storage format, and editing the source avoids conversion losses. Choose TipTap instead if you want formatted (WYSIWYG) editing.
+
+## 6. Architecture
+
+```
+React UI  →  BookStore interface  →  Tauri commands  →  Rust core  →  Files + SQLite
+```
+
+- UI components use only the `BookStore` interface, never Tauri calls directly.
+- Core logic stays in plain Rust modules; commands are a thin layer.
+
+```ts
+export interface BookStore {
+  createBook(path: string, title: string): Promise<BookInfo>;
+  openBook(path: string): Promise<BookInfo>;
+  bookInfo(): Promise<BookInfo>;
+  renameBook(title: string): Promise<void>;
+  setChapterStart(start: 0 | 1): Promise<void>;
+
+  listChapters(): Promise<ChapterMeta[]>;
+  /** afterId null = first. Resolves to the new chapter's id. */
+  createChapter(title: string, afterId: string | null): Promise<string>;
+  readChapter(id: string): Promise<ChapterText>;
+  /** Rejects with kind "conflict". */
+  saveChapter(id: string, text: string, revision: string): Promise<Saved>;
+  renameChapter(id: string, title: string): Promise<void>;
+  moveChapter(id: string, afterId: string | null): Promise<void>; // null = first
+
+  trashChapter(id: string): Promise<void>;
+  listTrash(): Promise<TrashedMeta[]>;
+  restoreChapter(id: string): Promise<void>;
+  deleteChapter(id: string): Promise<void>;
+
+  listVersions(id: string): Promise<Version[]>; // newest first
+  readVersion(id: string, version: number): Promise<string>;
+  /** Keeps the file as it is now. outside: it is about to be overwritten. */
+  saveVersion(id: string, outside: boolean): Promise<void>;
+  restoreVersion(id: string, version: number): Promise<void>;
+
+  search(query: string): Promise<SearchHit[]>;
+
+  /** Asks where to save. Resolves to the path, or null if cancelled. */
+  exportMarkdown(): Promise<string | null>;
+  /** Opens the system print dialog for the page. */
+  print(): Promise<void>;
+  /** Resolves to the path of the backup holding the current book. */
+  backUp(): Promise<string>;
+}
+```
+
+## 7. Data design
+
+```
+MyBook/
+  book.json          title, settings, chapter order and titles
+  chapters/<id>.md
+  notes/<id>.md
+  trash/
+  .app/index.db      search index (can be rebuilt)
+  .app/history.db    version history
+  backups/
+```
+
+- Each chapter has a permanent ID. Numbers are calculated from its position, never stored.
+- Markdown files and `book.json` are the source of truth.
+- The search index can be rebuilt from the files. History cannot, so it has its own database, and `history.db` is included in backups.
+- History is stored as compressed snapshots, with older ones thinned out.
+
+## 8. Performance and safety rules
+
+- Load only the open chapter; keep only metadata for the others.
+- Use one editor instance and swap its content.
+- Save chapters and `book.json` by writing a temporary file, then renaming it over the original.
+- Detect changes made to files by other programs before overwriting.
+- Give the app only the Tauri permissions it needs, limited to the book folder.
+- Reject file paths that leave the book folder.
+
+## 9. Milestones
+
+| # | Deliverable | Done when |
+|---|---|---|
+| 1 | Skeleton | Tauri app builds on all three desktop systems |
+| 2 | Chapters and editor | F1 to F7, W4 and W5 work |
+| 3 | Preview and modes | W1 to W3 and W6 work |
+| 4 | Search, history, notes | R1, R2 and N1 work |
+| 5 | First release | E1, E2 and E5 work; targets in section 4 measured; installers built |
+| 6 | Follow-up | S priority items |
+| 7 | Later | Mobile, sync and other L priority items |
+| 8 | AI agents | A1 and A2 first, then A3 with A4 to A6; A7 if wanted |
+
+## 10. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Webview differences, especially on Linux | Test on all systems from milestone 1 |
+| Rust learning curve | Keep the core small and well tested |
+| Mobile support needs extra work | Prototype before committing to dates |
+| Installer signing and notarisation | Plan certificates before the first release |
+| An agent damages or rewrites text | Version saved before changes (A4); agents use the MCP server instead of editing `book.json` |
+| Manuscript privacy with AI providers | Opt-in only (A5); writing features stay fully offline |

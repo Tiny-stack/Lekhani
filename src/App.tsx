@@ -1,0 +1,194 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import * as app from "./app";
+import { Appearance } from "./components/Appearance";
+import { Dialog } from "./components/Dialog";
+import { Editor, type EditorHandle } from "./components/Editor";
+import { History } from "./components/History";
+import { PrintBook } from "./components/PrintBook";
+import { Sidebar } from "./components/Sidebar";
+import { Preview } from "./preview/Preview";
+import { countWords } from "./session/words";
+import { NOTES } from "./store/BookStore";
+import { setView, useView, type Mode } from "./view";
+
+const MODES: [Mode, string][] = [["read", "Read"], ["write", "Write"], ["split", "Split"]];
+const STATUS = { saved: "Saved", unsaved: "Unsaved", saving: "Saving…", conflict: "Conflict", error: "Save failed" };
+
+export default function App() {
+  const { book, chapters, autosave, notice, info, backupError, find } = app.useApp();
+  const session = useSyncExternalStore(app.session.subscribe, app.session.snapshot);
+  const editor = useRef<EditorHandle>(null);
+  const [text, setText] = useState("");
+  const [history, setHistory] = useState({ undo: false, redo: false });
+  const words = useMemo(() => countWords(text), [text]);
+  const index = chapters.findIndex((c) => c.id === session.id);
+  const chapter = chapters[index];
+  const note = NOTES.find((n) => n.id === session.id);
+  /** Heading of whatever is open, chapter or note. */
+  const heading = chapter ? `Chapter ${chapter.number}: ${chapter.title}` : note?.title;
+  const { mode, sidebar, focus } = useView();
+  const writing = mode !== "read";
+
+  useLayoutEffect(() => setText(session.loaded), [session.generation]);
+
+  // Runs after the editor has taken in a newly opened chapter.
+  useEffect(() => {
+    if (!find) return;
+    if (useView.getState().mode === "read") setView({ mode: "write" });
+    requestAnimationFrame(() => editor.current?.reveal(find.text));
+  }, [find]);
+
+  // Recount shortly after typing pauses, not on every key.
+  const recount = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const onEdit = (getText: () => string) => {
+    app.session.edit(getText);
+    clearTimeout(recount.current);
+    recount.current = setTimeout(() => setText(app.session.text), 300);
+  };
+
+  useEffect(() => {
+    void app.reopenLastBook();
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void app.save();
+      }
+      if (app.useApp.getState().prompt || app.useApp.getState().history) return;
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setView({ sidebar: true, focus: false });
+        app.toggleSearch(true);
+      } else if (e.ctrlKey || e.metaKey) {
+        const chosen = MODES[Number(e.key) - 1];
+        if (chosen) setView({ mode: chosen[0] });
+        else if (e.key === "\\") setView({ sidebar: !useView.getState().sidebar });
+        else return;
+        e.preventDefault();
+      } else if (e.key === "F9") {
+        e.preventDefault();
+        setView({ focus: !useView.getState().focus });
+      } else if (e.key === "Escape" && useView.getState().focus) {
+        setView({ focus: false });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    // Closing the window must not lose text.
+    const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
+      if (!(await app.prepareToClose())) event.preventDefault();
+    });
+    const stopBackups = app.startBackups();
+    return () => {
+      stopBackups();
+      window.removeEventListener("keydown", onKey);
+      void unlisten.then((stop) => stop());
+    };
+  }, []);
+
+  if (!book) {
+    return (
+      <main className="welcome">
+        <h1>Lekhani</h1>
+        <p className="muted">A quiet place to write your book.</p>
+        <div className="buttons">
+          <button className="primary" onClick={app.newBook}>New book…</button>
+          <button onClick={app.openBook}>Open book…</button>
+        </div>
+        {notice && <p className="notice" role="alert">{notice}</p>}
+        <Dialog />
+      </main>
+    );
+  }
+
+  const status = <span className={`status ${session.status}`} role="status">{STATUS[session.status]}</span>;
+
+  return (
+    <div className={`app${sidebar && !focus ? "" : " alone"}`}>
+      {sidebar && !focus && <Sidebar currentId={session.id} liveWords={words} />}
+      <main className="work">
+        {focus ? (
+          <div className="focus-bar">
+            <span className="muted">{words.toLocaleString()} words</span>
+            {heading && status}
+            <button onClick={() => setView({ focus: false })} title="Esc">Exit focus</button>
+          </div>
+        ) : (
+          <header className="toolbar">
+            <button aria-label="Sidebar" aria-pressed={sidebar} title="Show or hide the sidebar (Ctrl+\)" onClick={() => setView({ sidebar: !sidebar })}>☰</button>
+            {MODES.map(([value, label], i) => (
+              <button key={value} aria-pressed={mode === value} title={`Ctrl+${i + 1}`} onClick={() => setView({ mode: value })}>{label}</button>
+            ))}
+            <button title="F9" onClick={() => setView({ focus: true })}>Focus</button>
+            <Appearance />
+            <span className="spacer" />
+            {heading && (
+              <>
+                {writing && (
+                  <>
+                    <button disabled={!history.undo} onClick={() => editor.current?.undo()}>Undo</button>
+                    <button disabled={!history.redo} onClick={() => editor.current?.redo()}>Redo</button>
+                  </>
+                )}
+                <span className="muted">{words.toLocaleString()} words</span>
+                {status}
+                <label>
+                  <input type="checkbox" checked={autosave} onChange={(e) => app.setAutosave(e.target.checked)} /> Autosave
+                </label>
+                <button className="primary" disabled={session.status === "saved" || session.status === "saving"} onClick={app.save}>Save</button>
+                <button onClick={app.openHistory}>History</button>
+                {chapter && (
+                  <>
+                <button onClick={() => app.addChapter(chapter.id)} title="Add a chapter after this one">Insert after</button>
+                <button onClick={() => app.renameChapter(chapter)}>Rename</button>
+                <button aria-label="Move chapter up" disabled={index === 0} onClick={() => app.moveChapter(chapter.id, index - 1)}>↑</button>
+                <button aria-label="Move chapter down" disabled={index === chapters.length - 1} onClick={() => app.moveChapter(chapter.id, index + 1)}>↓</button>
+                <button onClick={() => app.trashChapter(chapter.id)}>Remove</button>
+                  </>
+                )}
+              </>
+            )}
+          </header>
+        )}
+        {notice && <p className="notice" role="alert">{notice}</p>}
+        {session.status === "conflict" && (
+          <div className="notice" role="alert">
+            This file was changed by another program.
+            <button onClick={app.overwriteFile}>Keep my text</button>
+            <button onClick={app.reloadFromDisk}>Load the file (drops my changes)</button>
+          </div>
+        )}
+        {info && <p className="notice info" role="status">{info}</p>}
+        {backupError && <p className="notice" role="alert">Backup failed: {backupError}</p>}
+        {session.warning && <p className="notice" role="alert">{session.warning}</p>}
+        {session.status === "error" && <p className="notice" role="alert">Could not save: {session.error}</p>}
+        {heading && mode === "write" && <h1 className="heading">{heading}</h1>}
+        <div className={`panes ${mode}`} hidden={!heading}>
+          {/* Kept mounted so there is only ever one editor. */}
+          <div className="page" hidden={!writing}>
+            <Editor
+              ref={editor}
+              text={session.loaded}
+              generation={session.generation}
+              onEdit={onEdit}
+              onHistory={(undo, redo) => setHistory({ undo, redo })}
+            />
+          </div>
+          {heading && mode !== "write" && (
+            <Preview
+              key={session.generation}
+              bookTitle={book.title}
+              heading={heading}
+              text={text}
+            />
+          )}
+        </div>
+        {!heading && (
+          <p className="empty muted">{chapters.length ? "Select a chapter." : "Add your first chapter to begin."}</p>
+        )}
+      </main>
+      <History />
+      <Dialog />
+      <PrintBook />
+    </div>
+  );
+}

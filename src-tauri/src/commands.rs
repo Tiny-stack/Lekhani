@@ -1,0 +1,176 @@
+//! Thin layer between the UI and the core. The UI passes a folder only when
+//! creating or opening a book; everything else is addressed by chapter id.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use tauri::{AppHandle, State, WebviewWindow};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::book::{Book, BookInfo, ChapterMeta, ChapterText, Saved, TrashedMeta};
+use crate::error::{Error, Result};
+use crate::history::Version;
+use crate::search::SearchHit;
+
+#[derive(Default)]
+pub struct OpenBook(Mutex<Option<Book>>);
+
+impl OpenBook {
+    /// The lock also keeps two operations from rewriting `book.json` at once.
+    fn with<T>(&self, action: impl FnOnce(&Book) -> Result<T>) -> Result<T> {
+        let guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let book = guard
+            .as_ref()
+            .ok_or_else(|| Error::Invalid("no book is open".into()))?;
+        action(book)
+    }
+
+    fn replace(&self, book: Book) -> Result<BookInfo> {
+        let info = book.info()?;
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(book);
+        Ok(info)
+    }
+}
+
+#[tauri::command]
+pub fn create_book(state: State<OpenBook>, path: String, title: String) -> Result<BookInfo> {
+    state.replace(Book::create(Path::new(&path), &title)?)
+}
+
+#[tauri::command]
+pub fn open_book(state: State<OpenBook>, path: String) -> Result<BookInfo> {
+    state.replace(Book::open(Path::new(&path))?)
+}
+
+#[tauri::command]
+pub fn book_info(state: State<OpenBook>) -> Result<BookInfo> {
+    state.with(Book::info)
+}
+
+#[tauri::command]
+pub fn rename_book(state: State<OpenBook>, title: String) -> Result<()> {
+    state.with(|b| b.rename(&title))
+}
+
+#[tauri::command]
+pub fn set_chapter_start(state: State<OpenBook>, start: u32) -> Result<()> {
+    state.with(|b| b.set_chapter_start(start))
+}
+
+#[tauri::command]
+pub fn list_chapters(state: State<OpenBook>) -> Result<Vec<ChapterMeta>> {
+    state.with(Book::list_chapters)
+}
+
+#[tauri::command]
+pub fn create_chapter(
+    state: State<OpenBook>,
+    title: String,
+    after_id: Option<String>,
+) -> Result<String> {
+    state.with(|b| b.create_chapter(&title, after_id.as_deref()))
+}
+
+#[tauri::command]
+pub fn read_chapter(state: State<OpenBook>, id: String) -> Result<ChapterText> {
+    state.with(|b| b.read_chapter(&id))
+}
+
+#[tauri::command]
+pub fn save_chapter(
+    state: State<OpenBook>,
+    id: String,
+    text: String,
+    revision: String,
+) -> Result<Saved> {
+    state.with(|b| b.save_chapter(&id, &text, &revision))
+}
+
+#[tauri::command]
+pub fn rename_chapter(state: State<OpenBook>, id: String, title: String) -> Result<()> {
+    state.with(|b| b.rename_chapter(&id, &title))
+}
+
+#[tauri::command]
+pub fn move_chapter(state: State<OpenBook>, id: String, after_id: Option<String>) -> Result<()> {
+    state.with(|b| b.move_chapter(&id, after_id.as_deref()))
+}
+
+#[tauri::command]
+pub fn trash_chapter(state: State<OpenBook>, id: String) -> Result<()> {
+    state.with(|b| b.trash_chapter(&id))
+}
+
+#[tauri::command]
+pub fn list_trash(state: State<OpenBook>) -> Result<Vec<TrashedMeta>> {
+    state.with(Book::list_trash)
+}
+
+#[tauri::command]
+pub fn restore_chapter(state: State<OpenBook>, id: String) -> Result<()> {
+    state.with(|b| b.restore_chapter(&id))
+}
+
+#[tauri::command]
+pub fn delete_chapter(state: State<OpenBook>, id: String) -> Result<()> {
+    state.with(|b| b.delete_chapter(&id))
+}
+
+#[tauri::command]
+pub fn list_versions(state: State<OpenBook>, id: String) -> Result<Vec<Version>> {
+    state.with(|b| b.list_versions(&id))
+}
+
+#[tauri::command]
+pub fn read_version(state: State<OpenBook>, id: String, version: i64) -> Result<String> {
+    state.with(|b| b.read_version(&id, version))
+}
+
+#[tauri::command]
+pub fn save_version(state: State<OpenBook>, id: String, outside: bool) -> Result<()> {
+    state.with(|b| b.save_version(&id, outside))
+}
+
+#[tauri::command]
+pub fn restore_version(state: State<OpenBook>, id: String, version: i64) -> Result<()> {
+    state.with(|b| b.restore_version(&id, version))
+}
+
+#[tauri::command]
+pub fn search(state: State<OpenBook>, query: String) -> Result<Vec<SearchHit>> {
+    state.with(|b| b.search(&query))
+}
+
+/// The destination comes from a native dialog, never from the page.
+/// Resolves to `None` if the writer cancels.
+#[tauri::command]
+pub async fn export_markdown(app: AppHandle, state: State<'_, OpenBook>) -> Result<Option<String>> {
+    let title = state.with(Book::info)?.title;
+    let chosen = app
+        .dialog()
+        .file()
+        .set_title("Export the book as Markdown")
+        .set_file_name(format!("{}.md", title.replace(['/', '\\', ':'], "-")))
+        .add_filter("Markdown", &["md"])
+        .blocking_save_file();
+    let Some(chosen) = chosen else {
+        return Ok(None);
+    };
+    let path = chosen
+        .into_path()
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    state.with(|b| b.export_markdown(&path))?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Opens the system print dialog, which can also save a PDF.
+#[tauri::command]
+pub fn print_page(window: WebviewWindow) -> Result<()> {
+    window.print().map_err(|e| Error::Io(e.to_string()))
+}
+
+/// Resolves to the path of the backup holding the current book.
+#[tauri::command]
+pub fn back_up(state: State<OpenBook>) -> Result<String> {
+    state.with(|b| Ok(b.back_up()?.display().to_string()))
+}

@@ -1,0 +1,415 @@
+//! Application state and the actions behind the buttons.
+
+import { join } from "@tauri-apps/api/path";
+import { open } from "@tauri-apps/plugin-dialog";
+import { create } from "zustand";
+import { ChapterSession, errorMessage } from "./session/ChapterSession";
+import type { BookInfo, ChapterMeta, SearchHit, TrashedMeta, Version } from "./store/BookStore";
+import { tauriBookStore as store } from "./store/tauriBookStore";
+
+export const session = new ChapterSession(store);
+
+export interface Prompt {
+  title: string;
+  message?: string;
+  /** Present when the dialog asks for text. */
+  input?: string;
+  choices: { label: string; value: string; danger?: boolean }[];
+  resolve: (answer: { choice: string; input: string } | null) => void;
+}
+
+interface AppState {
+  book: BookInfo | null;
+  chapters: ChapterMeta[];
+  trash: TrashedMeta[];
+  autosave: boolean;
+  notice: string | null;
+  prompt: Prompt | null;
+  /** null while the search panel is closed. */
+  search: { query: string; hits: SearchHit[] | null } | null;
+  /** Text to select once its chapter is on screen. */
+  find: { text: string } | null;
+  history: { id: string; versions: Version[]; chosen: { version: Version; text: string } | null } | null;
+  /** A success message, as opposed to `notice`. */
+  info: string | null;
+  /** The whole book, rendered for printing. */
+  printing: { title: string; chapters: { heading: string; text: string }[] } | null;
+  backupError: string | null;
+  lastBackup: Date | null;
+}
+
+const LAST_BOOK = "lekhani.lastBook";
+const AUTOSAVE = "lekhani.autosave";
+
+export const useApp = create<AppState>(() => ({
+  book: null,
+  chapters: [],
+  trash: [],
+  autosave: localStorage.getItem(AUTOSAVE) !== "off",
+  notice: null,
+  prompt: null,
+  search: null,
+  find: null,
+  history: null,
+  info: null,
+  printing: null,
+  backupError: null,
+  lastBackup: null,
+}));
+const get = useApp.getState;
+const set = useApp.setState;
+session.setAutosave(get().autosave);
+
+function ask(prompt: Omit<Prompt, "resolve">) {
+  get().prompt?.resolve(null);
+  return new Promise<{ choice: string; input: string } | null>((resolve) => {
+    set({
+      prompt: {
+        ...prompt,
+        resolve: (answer) => {
+          set({ prompt: null });
+          resolve(answer);
+        },
+      },
+    });
+  });
+}
+
+async function askTitle(title: string, initial: string, action: string): Promise<string | null> {
+  const answer = await ask({ title, input: initial, choices: [{ label: action, value: "ok" }] });
+  return answer?.input.trim() || null;
+}
+
+let running: Promise<unknown> = Promise.resolve();
+
+/** Runs actions one at a time and reports failures. */
+function action(work: () => Promise<void>) {
+  const next = running.then(async () => {
+    set({ notice: null, info: null });
+    try {
+      await work();
+    } catch (e) {
+      set({ notice: errorMessage(e) });
+    }
+  });
+  running = next;
+  return next;
+}
+
+/** Deals with unsaved text before moving away. Resolves false to stay put. */
+export async function leave(): Promise<boolean> {
+  if (!session.dirty) return true;
+  if (get().autosave && (await session.save())) return true;
+  const canSave = session.state.status !== "conflict";
+  const answer = await ask({
+    title: "Unsaved changes",
+    message: session.state.error ?? "This chapter has changes that are not saved.",
+    choices: [
+      ...(canSave ? [{ label: "Save", value: "save" }] : []),
+      { label: "Discard changes", value: "discard", danger: true },
+    ],
+  });
+  if (answer?.choice === "save") return session.save();
+  return answer?.choice === "discard";
+}
+
+async function refresh() {
+  const [book, chapters, trash] = await Promise.all([store.bookInfo(), store.listChapters(), store.listTrash()]);
+  set({ book, chapters, trash });
+}
+
+async function show(id: string) {
+  const chapter = await store.readChapter(id);
+  if (session.state.id === id || !(await leave())) return;
+  session.show(id, chapter);
+  await refresh();
+}
+
+async function switchBook(load: () => Promise<BookInfo>) {
+  if (!(await leave())) return;
+  const previous = session.state.id;
+  session.close();
+  await runBackup();
+  set({ search: null, find: null, history: null, printing: null, lastBackup: null, backupError: null });
+  try {
+    const book = await load();
+    localStorage.setItem(LAST_BOOK, book.path);
+    await refresh();
+    const first = get().chapters.find((c) => !c.missing);
+    if (first) await show(first.id);
+    await runBackup();
+  } catch (e) {
+    if (previous && get().book) await show(previous);
+    throw e;
+  }
+}
+
+export const openBook = () =>
+  action(async () => {
+    const path = await open({ directory: true, title: "Open a book folder" });
+    if (path) await switchBook(() => store.openBook(path));
+  });
+
+export const newBook = () =>
+  action(async () => {
+    const title = await askTitle("New book", "", "Choose location…");
+    if (!title) return;
+    const parent = await open({ directory: true, title: "Where should the book's folder go?" });
+    if (!parent) return;
+    const folder = title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").replace(/^\.+|[. ]+$/g, "") || "Book";
+    const path = await join(parent, folder);
+    await switchBook(() => store.createBook(path, title));
+  });
+
+export const reopenLastBook = () =>
+  action(async () => {
+    const path = localStorage.getItem(LAST_BOOK);
+    if (path && !get().book) await switchBook(() => store.openBook(path));
+  });
+
+export const renameBook = () =>
+  action(async () => {
+    const title = await askTitle("Rename book", get().book?.title ?? "", "Rename");
+    if (!title) return;
+    await store.renameBook(title);
+    await refresh();
+  });
+
+export const setChapterStart = (start: 0 | 1) =>
+  action(async () => {
+    await store.setChapterStart(start);
+    await refresh();
+  });
+
+export const selectChapter = (id: string) => action(() => show(id));
+
+/** `afterId` undefined adds at the end. */
+export const addChapter = (afterId?: string) =>
+  action(async () => {
+    const title = await askTitle("New chapter", "", "Add");
+    if (!title) return;
+    const after = afterId ?? get().chapters.at(-1)?.id ?? null;
+    const id = await store.createChapter(title, after);
+    await refresh();
+    await show(id);
+  });
+
+export const renameChapter = (chapter: ChapterMeta) =>
+  action(async () => {
+    const title = await askTitle("Rename chapter", chapter.title, "Rename");
+    if (!title) return;
+    await store.renameChapter(chapter.id, title);
+    await refresh();
+  });
+
+/** Moves a chapter to position `to` in the list. */
+export const moveChapter = (id: string, to: number) =>
+  action(async () => {
+    const before = get().chapters;
+    const moving = before.find((c) => c.id === id);
+    if (!moving || to < 0 || to >= before.length || before[to].id === id) return;
+    const order = before.filter((c) => c !== moving);
+    order.splice(to, 0, moving);
+    set({ chapters: order }); // show the new order at once
+    try {
+      await store.moveChapter(id, order[to - 1]?.id ?? null);
+    } finally {
+      await refresh();
+    }
+  });
+
+export const trashChapter = (id: string) =>
+  action(async () => {
+    const index = get().chapters.findIndex((c) => c.id === id);
+    const isOpen = session.state.id === id;
+    if (isOpen) {
+      if (!(await leave())) return;
+      session.close();
+    }
+    try {
+      await store.trashChapter(id);
+    } catch (e) {
+      if (isOpen) await show(id);
+      throw e;
+    }
+    await refresh();
+    const { chapters } = get();
+    const neighbour = chapters[Math.min(index, chapters.length - 1)];
+    if (isOpen && neighbour && !neighbour.missing) await show(neighbour.id);
+  });
+
+export const restoreChapter = (id: string) =>
+  action(async () => {
+    await store.restoreChapter(id);
+    await refresh();
+    await show(id);
+  });
+
+export const deleteChapter = (chapter: TrashedMeta) =>
+  action(async () => {
+    const answer = await ask({
+      title: "Delete permanently?",
+      message: `“${chapter.title}” will be deleted. This cannot be undone.`,
+      choices: [{ label: "Delete", value: "delete", danger: true }],
+    });
+    if (!answer) return;
+    await store.deleteChapter(chapter.id);
+    await refresh();
+  });
+
+export const save = () =>
+  action(async () => {
+    if (await session.save()) await refresh();
+  });
+
+export const reloadFromDisk = () =>
+  action(async () => {
+    await session.reload();
+    await refresh();
+  });
+
+export const overwriteFile = () =>
+  action(async () => {
+    if (await session.overwrite()) await refresh();
+  });
+
+export function setAutosave(on: boolean) {
+  localStorage.setItem(AUTOSAVE, on ? "on" : "off");
+  session.setAutosave(on);
+  set({ autosave: on });
+}
+
+export const toggleSearch = (open = !get().search) => set({ search: open ? { query: "", hits: null } : null });
+
+export const setQuery = (query: string) => {
+  set({ search: { query, hits: null } });
+  return action(async () => {
+    if (get().search?.query !== query) return; // more has been typed since
+    // Search reads the files, so write pending text first.
+    if (get().autosave && session.dirty) await session.save();
+    const hits = await store.search(query);
+    if (get().search?.query === query) set({ search: { query, hits } });
+  });
+};
+
+export const openHit = (hit: SearchHit) =>
+  action(async () => {
+    await show(hit.id);
+    const match = /\u0001(.*?)\u0002/s.exec(hit.snippet)?.[1];
+    if (match && session.state.id === hit.id) set({ find: { text: match } });
+  });
+
+async function loadHistory(id: string) {
+  set({ history: { id, versions: await store.listVersions(id), chosen: null } });
+}
+
+export const openHistory = () =>
+  action(async () => {
+    const { id } = session.state;
+    if (!id) return;
+    if (get().autosave && session.dirty) await session.save();
+    await loadHistory(id);
+  });
+
+export const closeHistory = () => set({ history: null });
+
+export const chooseVersion = (version: Version) =>
+  action(async () => {
+    const history = get().history;
+    if (!history) return;
+    const text = await store.readVersion(history.id, version.id);
+    set({ history: { ...history, chosen: { version, text } } });
+  });
+
+export const keepVersion = () =>
+  action(async () => {
+    const history = get().history;
+    if (!history || (session.dirty && !(await session.save()))) return;
+    await store.saveVersion(history.id, false);
+    await loadHistory(history.id);
+  });
+
+export const restoreChosen = () =>
+  action(async () => {
+    const history = get().history;
+    if (!history?.chosen || history.id !== session.state.id) return;
+    set({ history: null });
+    // The current text is saved, then kept as a version, before it is replaced.
+    if (session.dirty && !(await session.save())) {
+      throw new Error("Save or resolve the current changes before restoring.");
+    }
+    await store.restoreVersion(history.id, history.chosen.version.id);
+    await session.reload();
+    await refresh();
+  });
+
+/** Does nothing when no book is open. Failures are kept on screen until one works. */
+async function runBackup() {
+  if (!get().book) return;
+  try {
+    await store.backUp();
+    set({ lastBackup: new Date(), backupError: null });
+  } catch (e) {
+    set({ backupError: errorMessage(e) });
+  }
+}
+
+export const backUpNow = () => action(runBackup);
+
+const BACKUP_EVERY = 15 * 60 * 1000;
+export const startBackups = () => {
+  const timer = setInterval(() => void action(runBackup), BACKUP_EVERY);
+  return () => clearInterval(timer);
+};
+
+/** Called before the window closes. Resolves false to keep it open. */
+export async function prepareToClose(): Promise<boolean> {
+  if (!(await leave())) return false;
+  await action(runBackup);
+  if (!get().backupError) return true;
+  const answer = await ask({
+    title: "Backup failed",
+    message: get().backupError!,
+    choices: [{ label: "Close without a backup", value: "close", danger: true }],
+  });
+  return answer !== null;
+}
+
+/** Export and print read the files, so unsaved text needs a decision first. */
+async function saveFirst(): Promise<boolean> {
+  if (!session.dirty) return true;
+  if (!get().autosave) {
+    const answer = await ask({
+      title: "Save first?",
+      message: "This chapter has unsaved changes. They are only included if saved.",
+      choices: [{ label: "Save and continue", value: "save" }],
+    });
+    if (!answer) return false;
+  }
+  if (!(await session.save())) throw new Error("The current chapter could not be saved.");
+  await refresh();
+  return true;
+}
+
+export const exportBook = () =>
+  action(async () => {
+    if (!(await saveFirst())) return;
+    const path = await store.exportMarkdown();
+    if (path) set({ info: `Exported to ${path}` });
+  });
+
+export const printBook = () =>
+  action(async () => {
+    if (!(await saveFirst())) return;
+    await refresh();
+    const chapters = [];
+    for (const c of get().chapters) {
+      // Reading fails for a missing file, so nothing is silently left out.
+      const { text } = await store.readChapter(c.id);
+      chapters.push({ heading: `Chapter ${c.number}: ${c.title}`, text });
+    }
+    set({ printing: { title: get().book!.title, chapters } });
+    // Let the pages appear in the document before the dialog opens.
+    await new Promise((done) => setTimeout(done, 100));
+    await store.print();
+  });

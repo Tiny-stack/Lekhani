@@ -1,0 +1,29 @@
+[package]
+name = "lekhani"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "lekhani_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri-plugin-dialog = "2"
+flate2 = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = true

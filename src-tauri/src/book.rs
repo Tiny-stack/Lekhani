@@ -1,0 +1,557 @@
+//! A book on disk. `book.json` and the Markdown files are the source of truth;
+//! the manifest is re-read for every operation so outside edits are not undone.
+
+use std::collections::HashSet;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::error::{Error, Result};
+use crate::files::{inside, revision, write_atomic};
+use crate::history::{History, Source, Version};
+use crate::search::{self, Document, SearchHit};
+
+const MANIFEST: &str = "book.json";
+const FORMAT: u32 = 1;
+const CHAPTERS: &str = "chapters";
+const TRASH: &str = "trash";
+const NOTES: &str = "notes";
+const APP: &str = ".app";
+const FOLDERS: [&str; 5] = [CHAPTERS, NOTES, TRASH, APP, "backups"];
+/// The book's notes. They are read and saved like chapters, under these ids.
+const NOTE_NAMES: [(&str, &str); 2] = [("world", "World notes"), ("todo", "To do")];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Settings {
+    chapter_start: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Entry {
+    id: String,
+    title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Trashed {
+    id: String,
+    title: String,
+    trashed_at: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Manifest {
+    format: u32,
+    title: String,
+    settings: Settings,
+    chapters: Vec<Entry>,
+    trash: Vec<Trashed>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookInfo {
+    pub path: String,
+    pub title: String,
+    pub chapter_start: u32,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChapterMeta {
+    pub id: String,
+    pub title: String,
+    /// Calculated from position; never stored.
+    pub number: u32,
+    pub words: usize,
+    /// True when the chapter's file cannot be found.
+    pub missing: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashedMeta {
+    pub id: String,
+    pub title: String,
+    pub trashed_at: u64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Saved {
+    pub revision: String,
+    /// Set when the text was saved but no history could be kept.
+    pub warning: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ChapterText {
+    pub text: String,
+    pub revision: String,
+}
+
+pub fn count_words(text: &str) -> usize {
+    text.split_whitespace()
+        .filter(|w| w.chars().any(char::is_alphanumeric))
+        .count()
+}
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn is_note(id: &str) -> bool {
+    NOTE_NAMES.iter().any(|(note, _)| *note == id)
+}
+
+fn clean_title(title: &str) -> Result<String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(Error::Invalid("the title cannot be empty".into()));
+    }
+    Ok(title.to_string())
+}
+
+/// IDs become file names, so only the form we generate is accepted.
+fn check_id(id: &str) -> Result<()> {
+    if id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(())
+    } else {
+        Err(Error::UnsafePath(format!("invalid chapter id: {id:?}")))
+    }
+}
+
+/// Index at which to insert so that the item follows `after`; `None` means first.
+fn slot_after(chapters: &[Entry], after: Option<&str>) -> Result<usize> {
+    match after {
+        None => Ok(0),
+        Some(id) => Ok(position(chapters, id)? + 1),
+    }
+}
+
+fn position(chapters: &[Entry], id: &str) -> Result<usize> {
+    chapters
+        .iter()
+        .position(|c| c.id == id)
+        .ok_or_else(|| Error::NotFound(format!("no chapter with id {id}")))
+}
+
+fn trash_position(trash: &[Trashed], id: &str) -> Result<usize> {
+    trash
+        .iter()
+        .position(|c| c.id == id)
+        .ok_or_else(|| Error::NotFound(format!("no trashed chapter with id {id}")))
+}
+
+#[derive(Debug)]
+pub struct Book {
+    root: PathBuf,
+}
+
+impl Book {
+    /// Creates a book in `root`, which must be empty or not exist yet.
+    pub fn create(root: &Path, title: &str) -> Result<Book> {
+        let title = clean_title(title)?;
+        fs::create_dir_all(root)?;
+        if fs::read_dir(root)?.next().is_some() {
+            return Err(Error::Invalid(format!(
+                "{} is not empty",
+                root.display()
+            )));
+        }
+        let book = Book {
+            root: root.canonicalize()?,
+        };
+        for folder in FOLDERS {
+            fs::create_dir(book.root.join(folder))?;
+        }
+        book.store(&Manifest {
+            format: FORMAT,
+            title,
+            settings: Settings { chapter_start: 1 },
+            chapters: Vec::new(),
+            trash: Vec::new(),
+        })?;
+        Ok(book)
+    }
+
+    pub fn open(root: &Path) -> Result<Book> {
+        let book = Book {
+            root: root.canonicalize()?,
+        };
+        book.load()?;
+        // Empty folders are often lost when a book is copied or put in git.
+        for folder in FOLDERS {
+            fs::create_dir_all(inside(&book.root, folder, "")?)?;
+        }
+        Ok(book)
+    }
+
+    pub fn info(&self) -> Result<BookInfo> {
+        let m = self.load()?;
+        Ok(BookInfo {
+            path: self.root.display().to_string(),
+            title: m.title,
+            chapter_start: m.settings.chapter_start,
+        })
+    }
+
+    pub fn rename(&self, title: &str) -> Result<()> {
+        let title = clean_title(title)?;
+        self.update(|m| {
+            m.title = title;
+            Ok(())
+        })
+    }
+
+    pub fn set_chapter_start(&self, start: u32) -> Result<()> {
+        if start > 1 {
+            return Err(Error::Invalid("numbering starts at 0 or 1".into()));
+        }
+        self.update(|m| {
+            m.settings.chapter_start = start;
+            Ok(())
+        })
+    }
+
+    pub fn list_chapters(&self) -> Result<Vec<ChapterMeta>> {
+        let m = self.load()?;
+        let start = m.settings.chapter_start;
+        m.chapters
+            .into_iter()
+            .zip(start..)
+            .map(|(c, number)| {
+                let text = match fs::read_to_string(self.file(CHAPTERS, &c.id)?) {
+                    Ok(text) => Some(text),
+                    Err(e) if e.kind() == ErrorKind::NotFound => None,
+                    Err(e) => return Err(e.into()),
+                };
+                Ok(ChapterMeta {
+                    id: c.id,
+                    title: c.title,
+                    number,
+                    words: text.as_deref().map_or(0, count_words),
+                    missing: text.is_none(),
+                })
+            })
+            .collect()
+    }
+
+    /// Adds an empty chapter after `after`, or first when `after` is `None`.
+    pub fn create_chapter(&self, title: &str, after: Option<&str>) -> Result<String> {
+        let title = clean_title(title)?;
+        let mut m = self.load()?;
+        let at = slot_after(&m.chapters, after)?;
+        let id = Uuid::new_v4().simple().to_string();
+        // File first: an unlisted file is harmless, a listed but absent one is not.
+        write_atomic(&self.file(CHAPTERS, &id)?, b"")?;
+        m.chapters.insert(at, Entry { id: id.clone(), title });
+        self.store(&m)?;
+        Ok(id)
+    }
+
+    /// Reads a chapter or a note.
+    pub fn read_chapter(&self, id: &str) -> Result<ChapterText> {
+        let text = self.current(id)?;
+        Ok(ChapterText {
+            revision: revision(&text),
+            text,
+        })
+    }
+
+    /// Saves only if the file still matches `expected`; returns the new revision.
+    /// An empty `expected` allows a file that has disappeared to be written again.
+    pub fn save_chapter(&self, id: &str, text: &str, expected: &str) -> Result<Saved> {
+        let changed = || Error::Conflict("the file was changed by another program".into());
+        let current = match self.current(id) {
+            Ok(current) => Some(current),
+            // The chapter is listed, so only its file has gone.
+            Err(Error::NotFound(_)) if self.require(id).is_ok() => None,
+            Err(e) => return Err(e),
+        };
+        let mut warning = None;
+        match &current {
+            Some(current) if current == text => {}
+            Some(current) => {
+                if revision(current) != expected {
+                    return Err(changed());
+                }
+                // A history problem must not stop the writer's text being saved.
+                warning = self
+                    .history()
+                    .and_then(|h| h.before_save(id, current, text, now()))
+                    .err()
+                    .map(|e| format!("Saved, but version history is not working: {e}"));
+                write_atomic(&self.path_of(id)?, text.as_bytes())?;
+            }
+            None if expected.is_empty() => write_atomic(&self.path_of(id)?, text.as_bytes())?,
+            None => return Err(changed()),
+        }
+        Ok(Saved {
+            revision: revision(text),
+            warning,
+        })
+    }
+
+    pub fn list_versions(&self, id: &str) -> Result<Vec<Version>> {
+        self.require(id)?;
+        self.history()?.list(id)
+    }
+
+    pub fn read_version(&self, id: &str, version: i64) -> Result<String> {
+        self.require(id)?;
+        self.history()?.text(id, version)
+    }
+
+    /// Keeps the file as it is now. `outside` marks text about to be overwritten
+    /// after another program changed it.
+    pub fn save_version(&self, id: &str, outside: bool) -> Result<()> {
+        let source = if outside { Source::BeforeOverwrite } else { Source::Manual };
+        let text = self.current(id)?;
+        self.history()?.record(id, &text, source, now())
+    }
+
+    /// Replaces the text with an earlier version, keeping the current one first.
+    pub fn restore_version(&self, id: &str, version: i64) -> Result<()> {
+        let current = self.current(id)?;
+        let history = self.history()?;
+        let text = history.text(id, version)?;
+        history.record(id, &current, Source::BeforeRestore, now())?;
+        write_atomic(&self.path_of(id)?, text.as_bytes())
+    }
+
+    /// Searches chapters (not the trash) and notes.
+    pub fn search(&self, query: &str) -> Result<Vec<SearchHit>> {
+        let chapters = self.load()?.chapters;
+        let listed = chapters.into_iter().map(|c| (c.id, c.title));
+        let notes = NOTE_NAMES.map(|(id, title)| (id.to_string(), title.to_string()));
+        let mut documents = Vec::new();
+        for (id, title) in listed.chain(notes) {
+            let text = match self.current(&id) {
+                Ok(text) => text,
+                Err(Error::NotFound(_)) => continue,
+                Err(e) => return Err(e),
+            };
+            documents.push(Document { id, title, text });
+        }
+        search::search(&inside(&self.root, APP, "index.db")?, &documents, query)
+    }
+
+    /// The whole book as one Markdown document. Fails rather than leave a chapter out.
+    pub fn to_markdown(&self) -> Result<String> {
+        let m = self.load()?;
+        let mut out = format!("# {}\n", m.title);
+        for (c, number) in m.chapters.iter().zip(m.settings.chapter_start..) {
+            let text = self.current(&c.id).map_err(|e| match e {
+                Error::NotFound(_) => {
+                    Error::NotFound(format!("the file for chapter “{}” is missing", c.title))
+                }
+                e => e,
+            })?;
+            out.push_str(&format!("\n## Chapter {number}: {}\n", c.title));
+            let text = text.trim_matches(['\n', '\r']);
+            if !text.is_empty() {
+                out.push_str(&format!("\n{text}\n"));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Writes the export to `destination`, which must be outside the book so it
+    /// cannot replace the book's own files.
+    pub fn export_markdown(&self, destination: &Path) -> Result<()> {
+        let parent = destination
+            .parent()
+            .ok_or_else(|| Error::UnsafePath("choose a file name".into()))?
+            .canonicalize()?;
+        if parent.starts_with(&self.root) {
+            return Err(Error::UnsafePath(
+                "save the export outside the book's folder".into(),
+            ));
+        }
+        write_atomic(destination, self.to_markdown()?.as_bytes())
+    }
+
+    pub fn back_up(&self) -> Result<PathBuf> {
+        crate::backup::back_up(&self.root)
+    }
+
+    /// Checks that `id` is a note or a listed chapter.
+    fn require(&self, id: &str) -> Result<()> {
+        if !is_note(id) {
+            position(&self.load()?.chapters, id)?;
+        }
+        Ok(())
+    }
+
+    fn path_of(&self, id: &str) -> Result<PathBuf> {
+        if is_note(id) {
+            inside(&self.root, NOTES, &format!("{id}.md"))
+        } else {
+            self.file(CHAPTERS, id)
+        }
+    }
+
+    /// The text on disk. A note that has never been written is empty.
+    fn current(&self, id: &str) -> Result<String> {
+        self.require(id)?;
+        match fs::read_to_string(self.path_of(id)?) {
+            Ok(text) => Ok(text),
+            Err(e) if e.kind() == ErrorKind::NotFound && is_note(id) => Ok(String::new()),
+            Err(e) if e.kind() == ErrorKind::NotFound => {
+                Err(Error::NotFound(format!("the file for {id} is missing")))
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn history(&self) -> Result<History> {
+        History::open(&inside(&self.root, APP, "history.db")?)
+    }
+
+    pub fn rename_chapter(&self, id: &str, title: &str) -> Result<()> {
+        let title = clean_title(title)?;
+        self.update(|m| {
+            let at = position(&m.chapters, id)?;
+            m.chapters[at].title = title;
+            Ok(())
+        })
+    }
+
+    /// Moves a chapter to follow `after`, or to the front when `after` is `None`.
+    pub fn move_chapter(&self, id: &str, after: Option<&str>) -> Result<()> {
+        if after == Some(id) {
+            return Err(Error::Invalid("a chapter cannot follow itself".into()));
+        }
+        self.update(|m| {
+            let entry = m.chapters.remove(position(&m.chapters, id)?);
+            let at = slot_after(&m.chapters, after)?;
+            m.chapters.insert(at, entry);
+            Ok(())
+        })
+    }
+
+    pub fn trash_chapter(&self, id: &str) -> Result<()> {
+        let mut m = self.load()?;
+        let entry = m.chapters.remove(position(&m.chapters, id)?);
+        m.trash.push(Trashed {
+            id: entry.id,
+            title: entry.title,
+            trashed_at: now(),
+        });
+        self.relocate(id, CHAPTERS, TRASH, &m)
+    }
+
+    pub fn list_trash(&self) -> Result<Vec<TrashedMeta>> {
+        Ok(self
+            .load()?
+            .trash
+            .into_iter()
+            .map(|t| TrashedMeta {
+                id: t.id,
+                title: t.title,
+                trashed_at: t.trashed_at,
+            })
+            .collect())
+    }
+
+    /// Restores a trashed chapter to the end of the book.
+    pub fn restore_chapter(&self, id: &str) -> Result<()> {
+        let mut m = self.load()?;
+        let t = m.trash.remove(trash_position(&m.trash, id)?);
+        m.chapters.push(Entry {
+            id: t.id,
+            title: t.title,
+        });
+        self.relocate(id, TRASH, CHAPTERS, &m)
+    }
+
+    /// Permanently deletes a chapter that is already in the trash.
+    pub fn delete_chapter(&self, id: &str) -> Result<()> {
+        let mut m = self.load()?;
+        m.trash.remove(trash_position(&m.trash, id)?);
+        let path = self.file(TRASH, id)?;
+        // Its history and search entry go too: permanent means permanent.
+        self.history()?.forget(id)?;
+        self.store(&m)?;
+        match fs::remove_file(path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        match fs::remove_file(inside(&self.root, APP, "index.db")?) {
+            Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Copy, record, then remove, so an interruption never loses the text.
+    fn relocate(&self, id: &str, from: &str, to: &str, m: &Manifest) -> Result<()> {
+        let source = self.file(from, id)?;
+        let text = self.read(from, id)?;
+        write_atomic(&self.file(to, id)?, text.as_bytes())?;
+        self.store(m)?;
+        fs::remove_file(source)?;
+        Ok(())
+    }
+
+    fn file(&self, folder: &str, id: &str) -> Result<PathBuf> {
+        check_id(id)?;
+        inside(&self.root, folder, &format!("{id}.md"))
+    }
+
+    fn read(&self, folder: &str, id: &str) -> Result<String> {
+        fs::read_to_string(self.file(folder, id)?).map_err(|e| match e.kind() {
+            ErrorKind::NotFound => Error::NotFound(format!("the file for {id} is missing")),
+            _ => e.into(),
+        })
+    }
+
+    fn load(&self) -> Result<Manifest> {
+        let path = inside(&self.root, "", MANIFEST)?;
+        let json = fs::read_to_string(path).map_err(|e| match e.kind() {
+            ErrorKind::NotFound => {
+                Error::InvalidBook(format!("{} has no {MANIFEST}", self.root.display()))
+            }
+            _ => e.into(),
+        })?;
+        let m: Manifest = serde_json::from_str(&json)
+            .map_err(|e| Error::InvalidBook(format!("{MANIFEST} is damaged: {e}")))?;
+        if m.format != FORMAT {
+            return Err(Error::InvalidBook(format!(
+                "unsupported book format {}",
+                m.format
+            )));
+        }
+        let mut seen = HashSet::new();
+        let ids = m.chapters.iter().map(|c| &c.id);
+        for id in ids.chain(m.trash.iter().map(|t| &t.id)) {
+            check_id(id)?;
+            if !seen.insert(id) {
+                return Err(Error::InvalidBook(format!("{MANIFEST} lists {id} twice")));
+            }
+        }
+        Ok(m)
+    }
+
+    fn store(&self, m: &Manifest) -> Result<()> {
+        let json = serde_json::to_string_pretty(m)
+            .map_err(|e| Error::InvalidBook(e.to_string()))?;
+        write_atomic(&inside(&self.root, "", MANIFEST)?, json.as_bytes())
+    }
+
+    fn update(&self, change: impl FnOnce(&mut Manifest) -> Result<()>) -> Result<()> {
+        let mut m = self.load()?;
+        change(&mut m)?;
+        self.store(&m)
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,298 @@
+use super::*;
+use tempfile::TempDir;
+
+fn new_book() -> (TempDir, Book) {
+    let dir = TempDir::new().unwrap();
+    let book = Book::create(&dir.path().join("MyBook"), "My Book").unwrap();
+    (dir, book)
+}
+
+fn titles(book: &Book) -> Vec<String> {
+    book.list_chapters().unwrap().into_iter().map(|c| c.title).collect()
+}
+
+/// Appends chapters in order and returns their ids.
+fn add(book: &Book, names: &[&str]) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for name in names {
+        let after = ids.last().map(String::as_str);
+        ids.push(book.create_chapter(name, after).unwrap());
+    }
+    ids
+}
+
+#[test]
+fn creates_and_reopens_a_book() {
+    let (_dir, book) = new_book();
+    book.rename("  Renamed  ").unwrap();
+    let again = Book::open(&book.root).unwrap();
+    assert_eq!(again.info().unwrap().title, "Renamed");
+    for folder in FOLDERS {
+        assert!(book.root.join(folder).is_dir());
+    }
+}
+
+#[test]
+fn will_not_create_over_existing_files() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("keep.txt"), "mine").unwrap();
+    assert!(matches!(Book::create(dir.path(), "x"), Err(Error::Invalid(_))));
+    assert_eq!(fs::read_to_string(dir.path().join("keep.txt")).unwrap(), "mine");
+}
+
+#[test]
+fn inserts_moves_and_renumbers() {
+    let (_dir, book) = new_book();
+    let ids = add(&book, &["A", "C"]);
+    book.create_chapter("B", Some(&ids[0])).unwrap();
+    book.create_chapter("Start", None).unwrap();
+    assert_eq!(titles(&book), ["Start", "A", "B", "C"]);
+
+    book.move_chapter(&ids[1], None).unwrap();
+    assert_eq!(titles(&book), ["C", "Start", "A", "B"]);
+    book.move_chapter(&ids[1], Some(&ids[0])).unwrap();
+    assert_eq!(titles(&book), ["Start", "A", "C", "B"]);
+
+    let numbers = |b: &Book| -> Vec<u32> {
+        b.list_chapters().unwrap().iter().map(|c| c.number).collect()
+    };
+    assert_eq!(numbers(&book), [1, 2, 3, 4]);
+    book.set_chapter_start(0).unwrap();
+    assert_eq!(numbers(&book), [0, 1, 2, 3]);
+    assert!(book.set_chapter_start(2).is_err());
+}
+
+#[test]
+fn failed_move_changes_nothing() {
+    let (_dir, book) = new_book();
+    let ids = add(&book, &["A", "B"]);
+    let unknown = "0".repeat(32);
+    assert!(book.move_chapter(&ids[0], Some(&unknown)).is_err());
+    assert!(book.move_chapter(&ids[0], Some(&ids[0])).is_err());
+    assert_eq!(titles(&book), ["A", "B"]);
+}
+
+#[test]
+fn saves_text_and_counts_words() {
+    let (_dir, book) = new_book();
+    let id = &add(&book, &["A"])[0];
+    let first = book.read_chapter(id).unwrap();
+    let text = "# Heading\n\nOne two — three. नमस्ते दुनिया";
+    let rev = book.save_chapter(id, text, &first.revision).unwrap().revision;
+    let read = book.read_chapter(id).unwrap();
+    assert_eq!((read.text.as_str(), &read.revision), (text, &rev));
+    assert_eq!(book.list_chapters().unwrap()[0].words, 6);
+}
+
+#[test]
+fn does_not_overwrite_outside_edits() {
+    let (_dir, book) = new_book();
+    let id = &add(&book, &["A"])[0];
+    let read = book.read_chapter(id).unwrap();
+    let path = book.file(CHAPTERS, id).unwrap();
+    fs::write(&path, "edited elsewhere").unwrap();
+    let result = book.save_chapter(id, "mine", &read.revision);
+    assert!(matches!(result, Err(Error::Conflict(_))));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "edited elsewhere");
+
+    fs::remove_file(&path).unwrap();
+    let result = book.save_chapter(id, "mine", &read.revision);
+    assert!(matches!(result, Err(Error::Conflict(_))));
+    assert!(book.list_chapters().unwrap()[0].missing);
+
+    // The writer can still choose to write the file again.
+    book.save_chapter(id, "mine", "").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "mine");
+}
+
+#[test]
+fn trashes_restores_and_deletes() {
+    let (_dir, book) = new_book();
+    let ids = add(&book, &["A", "B"]);
+    book.save_chapter(&ids[0], "kept", &revision("")).unwrap();
+
+    book.trash_chapter(&ids[0]).unwrap();
+    assert_eq!(titles(&book), ["B"]);
+    assert_eq!(book.list_trash().unwrap()[0].title, "A");
+    assert!(book.read_chapter(&ids[0]).is_err());
+
+    book.restore_chapter(&ids[0]).unwrap();
+    assert_eq!(titles(&book), ["B", "A"]);
+    assert_eq!(book.read_chapter(&ids[0]).unwrap().text, "kept");
+
+    // Only trashed chapters can be deleted for good.
+    assert!(book.delete_chapter(&ids[0]).is_err());
+    book.trash_chapter(&ids[0]).unwrap();
+    book.delete_chapter(&ids[0]).unwrap();
+    assert!(book.list_trash().unwrap().is_empty());
+    assert!(!book.file(TRASH, &ids[0]).unwrap().exists());
+}
+
+#[test]
+fn rejects_paths_as_ids() {
+    let (_dir, book) = new_book();
+    assert!(matches!(book.file(CHAPTERS, "../../etc/passwd"), Err(Error::UnsafePath(_))));
+
+    let json = fs::read_to_string(book.root.join(MANIFEST)).unwrap();
+    let bad = json.replace(
+        "\"chapters\": []",
+        "\"chapters\": [{\"id\": \"../x\", \"title\": \"x\"}]",
+    );
+    fs::write(book.root.join(MANIFEST), bad).unwrap();
+    assert!(matches!(book.list_chapters(), Err(Error::UnsafePath(_))));
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_symlinks_leaving_the_book() {
+    let (dir, book) = new_book();
+    let id = &add(&book, &["A"])[0];
+    let outside = dir.path().join("outside.md");
+    fs::write(&outside, "secret").unwrap();
+    let path = book.file(CHAPTERS, id).unwrap();
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(&outside, &path).unwrap();
+    assert!(matches!(book.read_chapter(id), Err(Error::UnsafePath(_))));
+}
+
+#[test]
+fn leaves_a_damaged_manifest_alone() {
+    let (_dir, book) = new_book();
+    fs::write(book.root.join(MANIFEST), "{ broken").unwrap();
+    assert!(matches!(Book::open(&book.root), Err(Error::InvalidBook(_))));
+    assert!(book.rename("x").is_err());
+    assert_eq!(fs::read_to_string(book.root.join(MANIFEST)).unwrap(), "{ broken");
+}
+
+fn write(book: &Book, id: &str, text: &str) {
+    let revision = book.read_chapter(id).unwrap().revision;
+    assert!(book.save_chapter(id, text, &revision).unwrap().warning.is_none());
+}
+
+#[test]
+fn restores_a_version_without_losing_the_current_text() {
+    let (_dir, book) = new_book();
+    let id = &add(&book, &["A"])[0];
+    write(&book, id, "first draft");
+    write(&book, id, "second draft");
+    book.save_version(id, false).unwrap();
+    write(&book, id, "third draft");
+    let versions = book.list_versions(id).unwrap();
+    let oldest = versions.last().unwrap().id;
+    assert_eq!(book.read_version(id, oldest).unwrap(), "first draft");
+
+    book.restore_version(id, oldest).unwrap();
+    assert_eq!(book.read_chapter(id).unwrap().text, "first draft");
+    let newest = &book.list_versions(id).unwrap()[0];
+    assert_eq!(newest.source, "beforeRestore");
+    assert_eq!(book.read_version(id, newest.id).unwrap(), "third draft");
+}
+
+#[test]
+fn broken_history_warns_but_saves_and_is_left_alone() {
+    let (_dir, book) = new_book();
+    let id = &add(&book, &["A"])[0];
+    write(&book, id, "one");
+    let db = book.root.join(APP).join("history.db");
+    fs::write(&db, "this is not a database, just some text".repeat(20)).unwrap();
+    let revision = book.read_chapter(id).unwrap().revision;
+    let saved = book.save_chapter(id, "two", &revision).unwrap();
+    assert!(saved.warning.is_some());
+    assert_eq!(book.read_chapter(id).unwrap().text, "two");
+    assert!(fs::read_to_string(db).unwrap().starts_with("this is not"));
+}
+
+#[test]
+fn reads_and_saves_notes() {
+    let (_dir, book) = new_book();
+    assert_eq!(book.read_chapter("todo").unwrap().text, "");
+    write(&book, "todo", "- fix the ending");
+    assert_eq!(book.read_chapter("todo").unwrap().text, "- fix the ending");
+    assert!(book.read_chapter("other").is_err());
+}
+
+#[test]
+fn searches_chapters_and_notes() {
+    let (_dir, book) = new_book();
+    let ids = add(&book, &["Gravity", "Light"]);
+    write(&book, &ids[0], "The apple fell. नमस्ते दुनिया");
+    write(&book, &ids[1], "Photons travel; an Apple does not.");
+    write(&book, "world", "apples grow here");
+    let found = |q: &str| -> Vec<String> {
+        book.search(q).unwrap().into_iter().map(|h| h.id).collect()
+    };
+    assert_eq!(found("appl"), [ids[0].clone(), ids[1].clone(), "world".into()]);
+    assert_eq!(found("apple photons"), [ids[1].clone()]);
+    assert_eq!(found("दुनिया"), [ids[0].clone()]);
+    assert_eq!(found("gravity"), [ids[0].clone()]);
+    assert!(found("\" ( -").is_empty());
+    assert!(book.search("fell").unwrap()[0].snippet.contains("\u{1}fell\u{2}"));
+
+    // Edits made elsewhere and trashed chapters are reflected.
+    fs::write(book.file(CHAPTERS, &ids[0]).unwrap(), "pears only").unwrap();
+    assert_eq!(found("pears"), [ids[0].clone()]);
+    book.trash_chapter(&ids[0]).unwrap();
+    assert!(found("pears").is_empty());
+
+    // A damaged index is rebuilt.
+    fs::write(book.root.join(APP).join("index.db"), "junk".repeat(500)).unwrap();
+    assert_eq!(found("photons"), [ids[1].clone()]);
+}
+
+#[test]
+fn permanent_delete_removes_history() {
+    let (_dir, book) = new_book();
+    let id = &add(&book, &["A"])[0];
+    write(&book, id, "one");
+    write(&book, id, "two");
+    book.trash_chapter(id).unwrap();
+    book.delete_chapter(id).unwrap();
+    assert!(book.history().unwrap().list(id).unwrap().is_empty());
+}
+
+#[test]
+fn exports_every_chapter_in_order() {
+    let (dir, book) = new_book();
+    let ids = add(&book, &["One", "Two"]);
+    write(&book, &ids[0], "Hello.\n");
+    write(&book, "world", "private note");
+    book.set_chapter_start(0).unwrap();
+    let out = dir.path().join("book.md");
+    book.export_markdown(&out).unwrap();
+    assert_eq!(
+        fs::read_to_string(&out).unwrap(),
+        "# My Book\n\n## Chapter 0: One\n\nHello.\n\n## Chapter 1: Two\n"
+    );
+
+    let inside_book = book.root.join("chapters").join("x.md");
+    assert!(matches!(book.export_markdown(&inside_book), Err(Error::UnsafePath(_))));
+    fs::remove_file(book.file(CHAPTERS, &ids[1]).unwrap()).unwrap();
+    assert!(book.export_markdown(&out).is_err());
+    assert!(fs::read_to_string(&out).unwrap().contains("Chapter 1: Two"));
+}
+
+/// Run with: cargo test --release large_book -- --ignored --nocapture
+#[test]
+#[ignore = "a measurement, not a check"]
+fn large_book_timings() {
+    let (dir, book) = new_book();
+    let chapter = "The simulation ran forward through billions of years. ".repeat(625);
+    let names: Vec<String> = (0..30).map(|i| format!("Chapter {i}")).collect();
+    let ids = add(&book, &names.iter().map(String::as_str).collect::<Vec<_>>());
+    for id in &ids {
+        write(&book, id, &chapter);
+    }
+    let words: usize = book.list_chapters().unwrap().iter().map(|c| c.words).sum();
+    println!("words: {words}");
+    let time = |name: &str, action: &dyn Fn()| {
+        let start = std::time::Instant::now();
+        action();
+        println!("{name}: {:?}", start.elapsed());
+    };
+    time("list chapters", &|| drop(book.list_chapters().unwrap()));
+    time("save a chapter", &|| write(&book, &ids[0], &format!("{chapter} more")));
+    time("first search", &|| drop(book.search("billions").unwrap()));
+    time("next search", &|| drop(book.search("simulation").unwrap()));
+    time("export", &|| book.export_markdown(&dir.path().join("all.md")).unwrap());
+    time("backup", &|| drop(book.back_up().unwrap()));
+}
