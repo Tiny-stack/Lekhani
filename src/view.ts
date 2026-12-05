@@ -1,5 +1,6 @@
 //! How the book is shown. Kept on this computer, not in the book.
 
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { create } from "zustand";
 
 export type Mode = "read" | "write" | "split";
@@ -11,13 +12,16 @@ export interface View {
   font: "serif" | "sans" | "mono";
   size: number; // px
   width: number; // characters per line, approximately
+  zoom: number; // percent, for the whole window
 }
 
 export const SIZES = { min: 14, max: 28, step: 1 };
 export const WIDTHS = { min: 45, max: 110, step: 5 };
 
+const ZOOMS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
+
 const KEY = "lekhani.view";
-const DEFAULTS: View = { mode: "write", sidebar: true, theme: "dark", font: "serif", size: 18, width: 70 };
+const DEFAULTS: View = { mode: "write", sidebar: true, theme: "dark", font: "serif", size: 18, width: 70, zoom: 100 };
 const FONTS = {
   serif: "Georgia, 'Times New Roman', 'Noto Serif', serif",
   sans: "system-ui, 'Noto Sans', sans-serif",
@@ -38,6 +42,16 @@ function apply(view: View) {
   root.style.setProperty("--writing-font", FONTS[view.font]);
   root.style.setProperty("--writing-size", `${view.size}px`);
   root.style.setProperty("--writing-width", `${view.width}ch`);
+  applyZoom(view.zoom);
+}
+
+let zoomed = 100;
+function applyZoom(zoom: number) {
+  if (zoom === zoomed) return;
+  zoomed = zoom;
+  getCurrentWebview()
+    .setZoom(zoom / 100)
+    .catch((e) => console.error("could not zoom", e));
 }
 
 /** Focus mode is not remembered, so the app never starts with its controls hidden. */
@@ -49,5 +63,14 @@ export function setView(change: Partial<View & { focus: boolean }>) {
   localStorage.setItem(KEY, JSON.stringify(view));
   apply(view);
 }
+
+/** The next step up (1) or down (-1); 0 goes back to normal size. */
+export function nextZoom(zoom: number, direction: -1 | 0 | 1): number {
+  if (direction === 0) return 100;
+  const next = direction > 0 ? ZOOMS.find((z) => z > zoom) : ZOOMS.findLast((z) => z < zoom);
+  return next ?? zoom;
+}
+
+export const zoom = (direction: -1 | 0 | 1) => setView({ zoom: nextZoom(useView.getState().zoom, direction) });
 
 apply(useView.getState());

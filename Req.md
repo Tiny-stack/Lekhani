@@ -47,6 +47,7 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | W6 | Light and dark themes, adjustable font and line width | M |
 | W7 | Spell check | S |
 | W8 | Typewriter scrolling | L |
+| W9 | Zoom the whole window in and out (50% to 200%) by keyboard, mouse wheel and on screen, with reset; remembered between sessions | M |
 
 ### Search and revision
 
@@ -210,7 +211,7 @@ MyBook/
 |---|---|---|
 | 1 | Skeleton | Tauri app builds on all three desktop systems |
 | 2 | Chapters and editor | F1 to F7, W4 and W5 work |
-| 3 | Preview and modes | W1 to W3 and W6 work |
+| 3 | Preview and modes | W1 to W3, W6 and W9 work |
 | 4 | Search, history, notes | R1, R2 and N1 work |
 | 5 | First release | E1, E2 and E5 work; targets in section 4 measured; installers built |
 | 6 | Follow-up | S priority items |

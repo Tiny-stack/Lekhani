@@ -2,19 +2,113 @@
 
 An offline-first desktop application for writing books. See `Req.md`.
 
-## Run and build
+## Prerequisites
+
+- **Node.js** 22.12 or newer, with npm
+- **Rust** (stable), installed with rustup
+- The system libraries for your platform:
+
+**Arch Linux**
+
+    sudo pacman -S --needed rustup base-devel webkit2gtk-4.1 gtk3 librsvg libayatana-appindicator
+    rustup default stable
+
+**Debian or Ubuntu** (from Tauri's list; not tried with this project)
+
+    sudo apt install build-essential curl wget file libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+**macOS** (not tried): run `xcode-select --install`, then install Rust.
+
+**Windows** (not tried): install the Microsoft C++ Build Tools and Rust. WebView2
+is already present on current Windows versions.
+
+## Run
+
+From the project folder:
 
     npm install
-    export CARGO_TARGET_DIR=$HOME/.cache/lekhani-target   # optional: keeps build output off this drive
     npm run tauri dev
-    NO_STRIP=true npm run tauri build                      # installers in $CARGO_TARGET_DIR/release/bundle
 
-`NO_STRIP=true` is set for the AppImage build on Arch Linux.
+The first start compiles the Rust code and takes a few minutes. Changes to the
+interface appear at once; changes to Rust code rebuild and restart the app.
+
+`npm run dev` on its own serves only the interface, which cannot open books
+without the desktop app.
+
+### Keeping build output elsewhere
+
+Rust's build output takes several gigabytes. It goes to `src-tauri/target`
+unless `CARGO_TARGET_DIR` says otherwise. If the project is on a small or NTFS
+drive, set it before running or building:
+
+    export CARGO_TARGET_DIR=$HOME/.cache/lekhani-target
+
+## Build
+
+    npm run tauri build
+
+On Arch Linux, use this so that the AppImage step works:
+
+    NO_STRIP=true npm run tauri build
+
+Installers are written to `release/bundle/` inside the build output folder
+(`src-tauri/target`, or `CARGO_TARGET_DIR` if set). Each platform builds only its
+own installers. The first AppImage build downloads its packaging tools.
+
+To build the program without installers:
+
+    npm run tauri build -- --no-bundle
+
+The program is then `release/lekhani` in the build output folder.
+
+### Installing on Linux
+
+Run the line for your system from the `release/bundle` folder (these install
+steps have not been tried):
+
+    cd pacman && makepkg -si                 # Arch
+    sudo apt install ./deb/Lekhani_*.deb     # Debian, Ubuntu
+    sudo dnf install ./rpm/Lekhani-*.rpm     # Fedora
+
+The AppImage needs no installation: make it executable and run it.
 
 ## Test
 
-    npm test
-    cd src-tauri && cargo test
+    npm test                       # interface
+    cd src-tauri && cargo test     # storage, history, search and backups
+
+## Releasing
+
+Two GitHub Actions workflows are in `.github/workflows/`:
+
+- `ci.yml` tests on Linux, Windows and macOS for pushes to `main` and for pull requests.
+- `release.yml` runs those tests, builds installers for Linux, Windows and macOS
+  (Apple silicon and Intel), and attaches them to a **draft** release.
+
+To make a release:
+
+1. Set the same version in `package.json`, `src-tauri/tauri.conf.json` and
+   `src-tauri/Cargo.toml`, then run `npm install` and `cargo check` (in
+   `src-tauri`) so both lock files follow.
+2. Commit and push.
+3. Tag and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
+4. When the workflow finishes, check the draft on the Releases page and publish it.
+
+The installers are not signed, so Windows and macOS will warn people who open them.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl+S | Save |
+| Ctrl+Z, Ctrl+Y | Undo, redo |
+| Ctrl+1, Ctrl+2, Ctrl+3 | Read, Write, Split |
+| Ctrl+Shift+F | Search the book |
+| Ctrl+\ | Show or hide the sidebar |
+| F9, then Esc | Enter and leave Focus mode |
+| Ctrl and +, −, 0 | Zoom in, zoom out, reset |
+
+On macOS, use Cmd in place of Ctrl (not tried).
 
 ## Backups
 

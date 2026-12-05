@@ -3,6 +3,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from "@dnd-kit/utilities";
 import * as app from "../app";
 import { NOTES, type ChapterMeta } from "../store/BookStore";
+import { closeMenu, Menu } from "./Menu";
 import { Search } from "./Search";
 
 function Row({ chapter, words, current }: { chapter: ChapterMeta; words: number; current: boolean }) {
@@ -47,11 +48,13 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
       <button className="book-title" onClick={app.renameBook} title="Rename book">
         {book.title}
       </button>
-      <div className="buttons">
+      <div className="sidebar-buttons">
         <button className="primary" onClick={() => app.addChapter()}>+ New chapter</button>
         <button aria-pressed={!!search} onClick={() => app.toggleSearch()} title="Search the book (Ctrl+Shift+F)">Search</button>
-        <button onClick={app.openBook}>Open…</button>
-        <button onClick={app.newBook}>New book…</button>
+        <Menu label="⋯" title="Open or create a book" className="actions-menu">
+          <button onClick={(e) => { closeMenu(e); void app.openBook(); }}>Open book…</button>
+          <button onClick={(e) => { closeMenu(e); void app.newBook(); }}>New book…</button>
+        </Menu>
       </div>
 
       {search && <Search />}
@@ -101,19 +104,24 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
         <span>
           {chapters.length} {chapters.length === 1 ? "chapter" : "chapters"} · {total.toLocaleString()} words
         </span>
-        <label>
-          Number from{" "}
-          <select value={book.chapterStart} onChange={(e) => app.setChapterStart(Number(e.target.value) as 0 | 1)}>
-            <option value={0}>0</option>
-            <option value={1}>1</option>
-          </select>
-        </label>
-        <div className="buttons">
-          <button onClick={app.exportBook}>Export .md</button>
-          <button onClick={app.printBook}>Print / PDF</button>
-          <button onClick={app.backUpNow} title="Backups are kept in the book's backups folder">Back up now</button>
+        <div className="numbering" role="group" aria-label="Number chapters from">
+          <span>Number chapters from</span>
+          {([0, 1] as const).map((start) => (
+            <button key={start} aria-pressed={book.chapterStart === start} onClick={() => app.setChapterStart(start)}>
+              {start}
+            </button>
+          ))}
         </div>
-        {lastBackup && <span role="status">Backed up {lastBackup.toLocaleTimeString()}</span>}
+        <div className="actions">
+          <button onClick={app.exportBook} title="Export the book as one Markdown file">Export .md</button>
+          <button onClick={app.printBook} title="Print the book, or save it as a PDF">Print / PDF</button>
+          <button onClick={app.backUpNow} title="Backups are kept in the book's backups folder">Back up</button>
+        </div>
+        {lastBackup && (
+          <span className="backed-up" role="status">
+            Backed up at {lastBackup.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
+          </span>
+        )}
       </footer>
     </aside>
   );

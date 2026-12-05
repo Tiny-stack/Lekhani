@@ -1,22 +1,17 @@
-import { useEffect, useRef } from "react";
-import { SIZES, setView, useView, WIDTHS, type View } from "../view";
+import { Menu } from "./Menu";
+import { SIZES, setView, useView, WIDTHS, zoom as zoomBy, type View } from "../view";
 
 export function Appearance() {
-  const { theme, font, size, width } = useView();
-  const panel = useRef<HTMLDetailsElement>(null);
-
-  useEffect(() => {
-    const close = (e: Event) => {
-      if (!panel.current?.contains(e.target as Node)) panel.current?.removeAttribute("open");
-    };
-    document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
-  }, []);
+  const { theme, font, size, width, zoom } = useView();
 
   return (
-    <details className="appearance" ref={panel}>
-      <summary title="Theme, font and line width">Aa</summary>
-      <div className="panel">
+    <Menu label="Aa" title="Theme, font, line width and zoom" className="appearance">
+        <div className="zoom" role="group" aria-label="Zoom">
+          <span>Zoom</span>
+          <button aria-label="Zoom out" title="Ctrl+−" onClick={() => zoomBy(-1)}>−</button>
+          <button title="Reset (Ctrl+0)" onClick={() => zoomBy(0)}>{zoom}%</button>
+          <button aria-label="Zoom in" title="Ctrl++" onClick={() => zoomBy(1)}>+</button>
+        </div>
         <label>
           Theme
           <select value={theme} onChange={(e) => setView({ theme: e.target.value as View["theme"] })}>
@@ -40,7 +35,6 @@ export function Appearance() {
           Line width ({width})
           <input type="range" {...WIDTHS} value={width} onChange={(e) => setView({ width: Number(e.target.value) })} />
         </label>
-      </div>
-    </details>
+    </Menu>
   );
 }

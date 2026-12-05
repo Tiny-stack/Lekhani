@@ -5,12 +5,13 @@ import { Appearance } from "./components/Appearance";
 import { Dialog } from "./components/Dialog";
 import { Editor, type EditorHandle } from "./components/Editor";
 import { History } from "./components/History";
+import { closeMenu, Menu } from "./components/Menu";
 import { PrintBook } from "./components/PrintBook";
 import { Sidebar } from "./components/Sidebar";
 import { Preview } from "./preview/Preview";
 import { countWords } from "./session/words";
 import { NOTES } from "./store/BookStore";
-import { setView, useView, type Mode } from "./view";
+import { setView, useView, zoom, type Mode } from "./view";
 
 const MODES: [Mode, string][] = [["read", "Read"], ["write", "Write"], ["split", "Split"]];
 const STATUS = { saved: "Saved", unsaved: "Unsaved", saving: "Saving…", conflict: "Conflict", error: "Save failed" };
@@ -54,6 +55,12 @@ export default function App() {
         e.preventDefault();
         void app.save();
       }
+      const step = ({ "+": 1, "=": 1, "-": -1, _: -1, "0": 0 } as const)[e.key as "+"];
+      if ((e.ctrlKey || e.metaKey) && step !== undefined) {
+        e.preventDefault();
+        zoom(step);
+        return;
+      }
       if (app.useApp.getState().prompt || app.useApp.getState().history) return;
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
@@ -73,6 +80,17 @@ export default function App() {
       }
     };
     window.addEventListener("keydown", onKey);
+    // Ctrl and the mouse wheel (or a touchpad pinch). Small movements add up.
+    let turned = 0;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      turned += e.deltaY;
+      if (Math.abs(turned) < 50) return;
+      zoom(turned < 0 ? 1 : -1);
+      turned = 0;
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
     // Closing the window must not lose text.
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
       if (!(await app.prepareToClose())) event.preventDefault();
@@ -81,6 +99,7 @@ export default function App() {
     return () => {
       stopBackups();
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("wheel", onWheel);
       void unlisten.then((stop) => stop());
     };
   }, []);
@@ -125,8 +144,8 @@ export default function App() {
               <>
                 {writing && (
                   <>
-                    <button disabled={!history.undo} onClick={() => editor.current?.undo()}>Undo</button>
-                    <button disabled={!history.redo} onClick={() => editor.current?.redo()}>Redo</button>
+                    <button aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.undo} onClick={() => editor.current?.undo()}>↶</button>
+                    <button aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!history.redo} onClick={() => editor.current?.redo()}>↷</button>
                   </>
                 )}
                 <span className="muted">{words.toLocaleString()} words</span>
@@ -138,11 +157,14 @@ export default function App() {
                 <button onClick={app.openHistory}>History</button>
                 {chapter && (
                   <>
-                <button onClick={() => app.addChapter(chapter.id)} title="Add a chapter after this one">Insert after</button>
-                <button onClick={() => app.renameChapter(chapter)}>Rename</button>
-                <button aria-label="Move chapter up" disabled={index === 0} onClick={() => app.moveChapter(chapter.id, index - 1)}>↑</button>
-                <button aria-label="Move chapter down" disabled={index === chapters.length - 1} onClick={() => app.moveChapter(chapter.id, index + 1)}>↓</button>
-                <button onClick={() => app.trashChapter(chapter.id)}>Remove</button>
+                    <button onClick={() => app.addChapter(chapter.id)} title="Add a chapter after this one">Insert after</button>
+                    {/* A new menu for each chapter, so it never stays open over another. */}
+                    <Menu key={chapter.id} label="⋯" title="More chapter actions" className="actions-menu">
+                      <button onClick={(e) => { closeMenu(e); void app.renameChapter(chapter); }}>Rename…</button>
+                      <button disabled={index === 0} onClick={() => app.moveChapter(chapter.id, index - 1)}>↑ Move up</button>
+                      <button disabled={index === chapters.length - 1} onClick={() => app.moveChapter(chapter.id, index + 1)}>↓ Move down</button>
+                      <button className="danger" onClick={(e) => { closeMenu(e); void app.trashChapter(chapter.id); }}>Remove to trash</button>
+                    </Menu>
                   </>
                 )}
               </>
