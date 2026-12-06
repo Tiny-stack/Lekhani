@@ -17,6 +17,7 @@ use crate::images;
 use crate::epub;
 use self::parts::part_heading;
 use crate::import;
+use crate::links;
 use crate::progress::{self, Progress, Summary};
 use crate::replace::{self, Found};
 use crate::search::{self, Document, SearchHit};
@@ -30,7 +31,9 @@ const NOTES: &str = "notes";
 const APP: &str = ".app";
 const FOLDERS: [&str; 6] = [CHAPTERS, NOTES, TRASH, images::FOLDER, APP, "backups"];
 /// The book's notes. They are read and saved like chapters, under these ids.
-const NOTE_NAMES: [(&str, &str); 2] = [("world", "World notes"), ("todo", "To do")];
+const NOTE_NAMES: [(&str, &str); 3] = [("world", "World notes"), ("timeline", "Timeline"), ("todo", "To do")];
+/// The kinds of note a writer can add: they head the story bible.
+const KINDS: [&str; 3] = ["character", "place", "note"];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -99,6 +102,24 @@ struct Manifest {
     /// In book order. Chapters are kept in the order of their parts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     parts: Vec<Part>,
+    /// Characters, places and other notes the writer has added.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    bible: Vec<Note>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Note {
+    id: String,
+    title: String,
+    kind: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteMeta {
+    pub id: String,
+    pub title: String,
+    pub kind: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -180,8 +201,15 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-fn is_note(id: &str) -> bool {
+fn is_fixed_note(id: &str) -> bool {
     NOTE_NAMES.iter().any(|(note, _)| *note == id)
+}
+
+/// Where a document's file lives.
+#[derive(Clone, Copy, PartialEq)]
+enum Home {
+    Chapters,
+    Notes,
 }
 
 fn clean_title(title: &str) -> Result<String> {
@@ -193,6 +221,14 @@ fn clean_title(title: &str) -> Result<String> {
 }
 
 /// IDs become file names, so only the form we generate is accepted.
+fn check_id_or_fixed(id: &str) -> Result<()> {
+    if is_fixed_note(id) {
+        Ok(())
+    } else {
+        check_id(id)
+    }
+}
+
 fn check_id(id: &str) -> Result<()> {
     if id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         Ok(())
@@ -276,6 +312,7 @@ impl Book {
             chapters: Vec::new(),
             trash: Vec::new(),
             parts: Vec::new(),
+            bible: Vec::new(),
         })?;
         Ok(book)
     }
@@ -566,17 +603,16 @@ impl Book {
 
     /// Chapters (not the trash) and notes, as (id, title).
     fn documents(&self) -> Result<Vec<(String, String)>> {
-        let listed = self.load()?.chapters.into_iter().map(|c| (c.id, c.title));
-        Ok(listed.chain(NOTE_NAMES.map(|(id, title)| (id.to_string(), title.to_string()))).collect())
+        let m = self.load()?;
+        let listed = m.chapters.into_iter().map(|c| (c.id, c.title));
+        let fixed = NOTE_NAMES.map(|(id, title)| (id.to_string(), title.to_string()));
+        Ok(listed.chain(fixed).chain(m.bible.into_iter().map(|n| (n.id, n.title))).collect())
     }
 
     /// Searches chapters (not the trash) and notes.
     pub fn search(&self, query: &str) -> Result<Vec<SearchHit>> {
-        let chapters = self.load()?.chapters;
-        let listed = chapters.into_iter().map(|c| (c.id, c.title));
-        let notes = NOTE_NAMES.map(|(id, title)| (id.to_string(), title.to_string()));
         let mut documents = Vec::new();
-        for (id, title) in listed.chain(notes) {
+        for (id, title) in self.documents()? {
             let text = match self.current(&id) {
                 Ok(text) => text,
                 Err(Error::NotFound(_)) => continue,
@@ -615,7 +651,7 @@ impl Book {
             }
             previous = Some(c);
             out.push_str(&format!("\n{level} Chapter {number}: {}\n", c.title));
-            let text = text.trim_matches(['\n', '\r']);
+            let text = links::plain(text.trim_matches(['\n', '\r']));
             if !text.is_empty() {
                 out.push_str(&format!("\n{text}\n"));
             }
@@ -675,6 +711,19 @@ impl Book {
     /// Copies an image into the book and returns its name there.
     /// The book as an EPUB file at `destination`. Returns the names of images that were missing.
     pub fn export_epub(&self, destination: &Path) -> Result<Vec<String>> {
+        self.export_with(destination, epub::build)
+    }
+
+    /// The book as a Word file at `destination`. Returns the names of images that could not be included.
+    pub fn export_docx(&self, destination: &Path) -> Result<Vec<String>> {
+        self.export_with(destination, crate::docx::build)
+    }
+
+    fn export_with(
+        &self,
+        destination: &Path,
+        build: epub::Builder,
+    ) -> Result<Vec<String>> {
         let parent = destination
             .parent()
             .ok_or_else(|| Error::UnsafePath("choose a file name".into()))?
@@ -692,6 +741,7 @@ impl Book {
             })?;
             let part = part_heading(&m, c, previous);
             previous = Some(c);
+            let text = links::plain(&text);
             chapters.push(epub::Chapter { heading: format!("Chapter {number}: {}", c.title), text, part });
         }
         let s = &m.settings;
@@ -703,7 +753,7 @@ impl Book {
             cover: s.cover.clone(),
         };
         let modified = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-        let (bytes, missing) = epub::build(&meta, &chapters, &|name| images::load(&self.root, name), &modified)?;
+        let (bytes, missing) = build(&meta, &chapters, &|name| images::load(&self.root, name), &modified)?;
         write_atomic(&parent.join(destination.file_name().ok_or_else(|| Error::UnsafePath("choose a file name".into()))?), &bytes)?;
         Ok(missing)
     }
@@ -720,28 +770,41 @@ impl Book {
         crate::backup::back_up(&self.root)
     }
 
+    fn home(&self, id: &str) -> Result<Home> {
+        if is_fixed_note(id) {
+            return Ok(Home::Notes);
+        }
+        let m = self.load()?;
+        if m.chapters.iter().any(|c| c.id == id) {
+            Ok(Home::Chapters)
+        } else if m.bible.iter().any(|n| n.id == id) {
+            Ok(Home::Notes)
+        } else {
+            Err(Error::NotFound(format!("no chapter or note with id {id}")))
+        }
+    }
+
     /// Checks that `id` is a note or a listed chapter.
     fn require(&self, id: &str) -> Result<()> {
-        if !is_note(id) {
-            position(&self.load()?.chapters, id)?;
-        }
-        Ok(())
+        self.home(id).map(|_| ())
     }
 
     fn path_of(&self, id: &str) -> Result<PathBuf> {
-        if is_note(id) {
-            inside(&self.root, NOTES, &format!("{id}.md"))
-        } else {
-            self.file(CHAPTERS, id)
+        match self.home(id)? {
+            Home::Notes => {
+                check_id_or_fixed(id)?;
+                inside(&self.root, NOTES, &format!("{id}.md"))
+            }
+            Home::Chapters => self.file(CHAPTERS, id),
         }
     }
 
     /// The text on disk. A note that has never been written is empty.
     fn current(&self, id: &str) -> Result<String> {
-        self.require(id)?;
+        let home = self.home(id)?;
         match fs::read_to_string(self.path_of(id)?) {
             Ok(text) => Ok(text),
-            Err(e) if e.kind() == ErrorKind::NotFound && is_note(id) => Ok(String::new()),
+            Err(e) if e.kind() == ErrorKind::NotFound && home == Home::Notes => Ok(String::new()),
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 Err(Error::NotFound(format!("the file for {id} is missing")))
             }
@@ -890,7 +953,7 @@ impl Book {
         let mut m = m;
         let mut seen = HashSet::new();
         let ids = m.chapters.iter().map(|c| &c.id);
-        for id in ids.chain(m.trash.iter().map(|t| &t.id)).chain(m.parts.iter().map(|p| &p.id)) {
+        for id in ids.chain(m.trash.iter().map(|t| &t.id)).chain(m.parts.iter().map(|p| &p.id)).chain(m.bible.iter().map(|n| &n.id)) {
             check_id(id)?;
             if !seen.insert(id) {
                 return Err(Error::InvalidBook(format!("{MANIFEST} lists {id} twice")));
@@ -917,6 +980,8 @@ impl Book {
     }
 }
 
+mod notes;
+pub use notes::Mention;
 mod parts;
 #[cfg(test)]
 mod tests;

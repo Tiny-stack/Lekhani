@@ -3,6 +3,40 @@ import MarkdownIt from "markdown-it";
 
 const md = new MarkdownIt({ html: true, linkify: false, typographer: false });
 
+interface Env {
+  /** The id of the note a link names, if there is one. */
+  noteId?: (title: string) => string | undefined;
+}
+
+// [[Note]] or [[Note|words to show]]: a link to a note. The same rule as the Rust side.
+md.inline.ruler.before("link", "note_link", (state, silent) => {
+  const { src, pos } = state;
+  if (src.charCodeAt(pos) !== 0x5b || src.charCodeAt(pos + 1) !== 0x5b) return false;
+  const end = src.indexOf("]]", pos + 2);
+  if (end < 0 || end - pos > 122 || src.slice(pos, end).includes("\n")) return false;
+  const inner = src.slice(pos + 2, end);
+  if (/[[\]]/.test(inner)) return false;
+  const bar = inner.indexOf("|");
+  const target = (bar < 0 ? inner : inner.slice(0, bar)).trim();
+  if (!target) return false;
+  if (!silent) {
+    const token = state.push("note_link", "", 0);
+    token.content = (bar < 0 ? "" : inner.slice(bar + 1).trim()) || target;
+    token.meta = { id: (state.env as Env).noteId?.(target), target };
+  }
+  state.pos = end + 2;
+  return true;
+});
+
+md.renderer.rules.note_link = (tokens, i) => {
+  const { content } = tokens[i];
+  const { id, target } = tokens[i].meta as { id?: string; target: string };
+  const text = md.utils.escapeHtml(content);
+  return id
+    ? `<a href="#" class="note-link" data-note="${md.utils.escapeHtml(id)}">${text}</a>`
+    : `<span class="note-link missing" title="${md.utils.escapeHtml(`There is no note called ${target}`)}">${text}</span>`;
+};
+
 // A paragraph that is wholly "*(…)*" is set apart as a stage direction.
 md.core.ruler.push("direction", (state) => {
   state.tokens.forEach((token, i) => {
@@ -38,8 +72,12 @@ function bookImage(src: string): string | null {
  * address of an image in the book. An image alone in its paragraph that has a
  * title is shown with the title as its caption.
  */
-export function renderMarkdown(source: string, imageUrl: (name: string) => string): string {
-  const clean = DOMPurify.sanitize(md.render(source), {
+export function renderMarkdown(
+  source: string,
+  imageUrl: (name: string) => string,
+  noteId?: (title: string) => string | undefined,
+): string {
+  const clean = DOMPurify.sanitize(md.render(source, { noteId } satisfies Env), {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
     FORBID_ATTR: ["style", "id", "name", "srcset"],

@@ -20,6 +20,8 @@ export interface EditorHandle {
   cursorIndex(): number;
   /** Moves the cursor to the start of a line (from 0) and brings it to the middle of the screen. */
   goToLine(line: number): void;
+  /** Puts a link to the note at the cursor; selected words become the words the link shows. */
+  linkTo(title: string): void;
   /** Selects the first occurrence of `text`, ignoring case. */
   reveal(text: string): void;
 }
@@ -33,6 +35,8 @@ interface Props {
   onScroll(): void;
   /** The cursor moved without the text changing. */
   onCursor(): void;
+  /** Ctrl or Cmd and a click on [[a link]]. */
+  onFollowLink(target: string): void;
 }
 
 const highlight = HighlightStyle.define([
@@ -94,6 +98,23 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
           markdown(),
           syntaxHighlighting(highlight),
           EditorView.lineWrapping,
+          EditorView.domEventHandlers({
+            mousedown: (event, view) => {
+              if (!(event.ctrlKey || event.metaKey)) return false;
+              const at = view.posAtCoords({ x: event.clientX, y: event.clientY });
+              if (at === null) return false;
+              const line = view.state.doc.lineAt(at);
+              for (const m of line.text.matchAll(/\[\[([^[\]\n]{1,120}?)\]\]/g)) {
+                const from = line.from + m.index;
+                if (at >= from && at <= from + m[0].length) {
+                  event.preventDefault();
+                  latest.current.onFollowLink(m[1].split("|")[0].trim());
+                  return true;
+                }
+              }
+              return false;
+            },
+          }),
           EditorView.contentAttributes.of({ "aria-label": "Chapter text" }),
           placeholder("Start writing…"),
           EditorView.updateListener.of((update) => {
@@ -144,6 +165,14 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
       const editor = view.current!;
       const target = editor.state.doc.line(Math.min(Math.max(line + 1, 1), editor.state.doc.lines));
       editor.dispatch({ selection: { anchor: target.from }, effects: EditorView.scrollIntoView(target.from, { y: "start", yMargin: 80 }) });
+      editor.focus();
+    },
+    linkTo: (title: string) => {
+      const editor = view.current!;
+      const { from, to } = editor.state.selection.main;
+      const picked = editor.state.sliceDoc(from, to).replace(/\s+/g, " ").trim();
+      const link = picked && picked.toLowerCase() !== title.toLowerCase() && !/[[\]|]/.test(picked) ? `[[${title}|${picked}]]` : `[[${title}]]`;
+      editor.dispatch({ changes: { from, to, insert: link }, selection: { anchor: from + link.length } });
       editor.focus();
     },
     reveal: (text: string) => {

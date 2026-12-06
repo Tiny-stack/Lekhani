@@ -488,3 +488,43 @@ fn parts_head_the_markdown_export() {
     assert!(text.contains("\n## Part I: The Fall\n\n### Chapter 2: B\n"), "{text}");
     assert!(text.contains("\n### Chapter 1: A\n"), "{text}");
 }
+
+#[test]
+fn the_story_bible_holds_notes_and_links_follow_renames() {
+    let (dir, book) = new_book();
+    let ch = add(&book, &["One"]).remove(0);
+    let ann = book.create_note("character", "Ann Lee").unwrap();
+    let inn = book.create_note("place", "The Inn").unwrap();
+    assert!(book.create_note("character", "ann lee").is_err());
+    assert!(book.create_note("character", "World notes").is_err());
+    assert!(book.create_note("character", "a|b").is_err());
+    assert!(book.create_note("monster", "x").is_err());
+    assert_eq!(book.list_notes().unwrap().len(), 2);
+    assert!(book.read_chapter(&ann).unwrap().text.starts_with("## Appearance\n"));
+
+    let saved = book.read_chapter(&ch).unwrap();
+    book.save_chapter(&ch, "[[Ann Lee]] went to [[the inn|the Inn]]; [[ann lee|she]] sat. [[The Inn]].", &saved.revision).unwrap();
+    let note = book.read_chapter(&inn).unwrap();
+    book.save_chapter(&inn, "Where [[Ann Lee]] drinks.", &note.revision).unwrap();
+    assert_eq!(book.mentions(&ann).unwrap().len(), 1);
+    assert_eq!(book.mentions(&inn).unwrap()[0].title, "One");
+    assert_eq!(book.find_all("ann", false).unwrap().len(), 2); // the chapter and the inn note
+
+    assert_eq!(book.rename_note(&ann, "Anne Lee", true).unwrap(), 3);
+    assert_eq!(book.read_chapter(&ch).unwrap().text, "[[Anne Lee]] went to [[the inn|the Inn]]; [[Anne Lee|she]] sat. [[The Inn]].");
+    assert_eq!(book.read_chapter(&inn).unwrap().text, "Where [[Anne Lee]] drinks.");
+    assert_eq!(book.list_versions(&ch).unwrap().len(), 1);
+
+    // Links read as plain words in the Markdown export.
+    let out = dir.path().join("out.md");
+    book.export_markdown(&out).unwrap();
+    assert!(std::fs::read_to_string(&out).unwrap().contains("Anne Lee went to the Inn; she sat. The Inn."));
+
+    book.delete_note(&inn).unwrap();
+    assert_eq!(book.list_notes().unwrap().len(), 1);
+    assert!(book.read_chapter(&inn).is_err());
+    assert!(dir.path().join("MyBook/trash").join(format!("note-{inn}.md")).exists());
+    // The fixed notes still work.
+    let timeline = book.read_chapter("timeline").unwrap();
+    book.save_chapter("timeline", "1900: born", &timeline.revision).unwrap();
+}

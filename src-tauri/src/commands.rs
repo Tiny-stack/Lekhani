@@ -74,6 +74,31 @@ pub fn set_front(
 }
 
 #[tauri::command]
+pub fn list_notes(state: State<OpenBook>) -> Result<Vec<crate::book::NoteMeta>> {
+    state.with(Book::list_notes)
+}
+
+#[tauri::command]
+pub fn create_note(state: State<OpenBook>, kind: String, title: String) -> Result<String> {
+    state.with(|b| b.create_note(&kind, &title))
+}
+
+#[tauri::command]
+pub fn rename_note(state: State<OpenBook>, id: String, title: String, update_links: bool) -> Result<usize> {
+    state.with(|b| b.rename_note(&id, &title, update_links))
+}
+
+#[tauri::command]
+pub fn delete_note(state: State<OpenBook>, id: String) -> Result<()> {
+    state.with(|b| b.delete_note(&id))
+}
+
+#[tauri::command]
+pub fn mentions(state: State<OpenBook>, id: String) -> Result<Vec<crate::book::Mention>> {
+    state.with(|b| b.mentions(&id))
+}
+
+#[tauri::command]
 pub fn list_parts(state: State<OpenBook>) -> Result<Vec<crate::book::PartMeta>> {
     state.with(Book::list_parts)
 }
@@ -244,6 +269,25 @@ pub async fn export_epub(app: AppHandle, state: State<'_, OpenBook>) -> Result<O
     };
     let path = chosen.into_path().map_err(|e| Error::Invalid(e.to_string()))?;
     let missing = state.with(|b| b.export_epub(&path))?;
+    Ok(Some(Exported { path: path.display().to_string(), missing }))
+}
+
+/// Resolves to `None` if the writer cancels.
+#[tauri::command]
+pub async fn export_docx(app: AppHandle, state: State<'_, OpenBook>) -> Result<Option<Exported>> {
+    let title = state.with(Book::info)?.title;
+    let chosen = app
+        .dialog()
+        .file()
+        .set_title("Export the book as a Word document")
+        .set_file_name(format!("{}.docx", title.replace(['/', '\\', ':'], "-")))
+        .add_filter("Word document", &["docx"])
+        .blocking_save_file();
+    let Some(chosen) = chosen else {
+        return Ok(None);
+    };
+    let path = chosen.into_path().map_err(|e| Error::Invalid(e.to_string()))?;
+    let missing = state.with(|b| b.export_docx(&path))?;
     Ok(Some(Exported { path: path.display().to_string(), missing }))
 }
 

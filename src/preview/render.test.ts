@@ -61,3 +61,19 @@ describe("images", () => {
     expect(describeFile("solar_system-map.final.png")).toBe("solar system map.final");
   });
 });
+
+describe("links to notes", () => {
+  const link = (source: string) => renderMarkdown(source, (n) => n, (title) => (title.toLowerCase() === "ann lee" ? "n1" : undefined));
+
+  it("links a note, showing its title or other words", () => {
+    expect(link("See [[Ann Lee]].")).toContain('<a href="#" class="note-link" data-note="n1">Ann Lee</a>');
+    expect(link("[[ann lee|the captain]]")).toContain('data-note="n1">the captain</a>');
+  });
+
+  it("marks a link to nothing, and leaves other brackets alone", () => {
+    expect(link("[[Nobody]]")).toContain('class="note-link missing"');
+    expect(link("[[a [b]] and [c]")).not.toContain("note-link");
+    expect(link("`[[Ann Lee]]`")).not.toContain("note-link");
+    expect(link("[[<img src=x onerror=alert(1)>]]")).not.toContain("<img");
+  });
+});

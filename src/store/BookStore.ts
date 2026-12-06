@@ -96,8 +96,25 @@ export interface SearchHit {
 /** The book's notes are read and saved like chapters, under these ids. */
 export const NOTES = [
   { id: "world", title: "World notes" },
+  { id: "timeline", title: "Timeline" },
   { id: "todo", title: "To do" },
 ] as const;
+
+/** Notes the writer adds to the story bible. */
+export type NoteKind = "character" | "place" | "note";
+
+export interface NoteMeta {
+  id: string;
+  title: string;
+  kind: NoteKind;
+}
+
+/** A chapter that links to a note. */
+export interface Mention {
+  id: string;
+  title: string;
+  number: number;
+}
 
 export interface Exported {
   path: string;
@@ -133,6 +150,15 @@ export interface BookStore {
   setChapterDetails(id: string, status: Status, synopsis: string): Promise<void>;
   /** `afterId` is a chapter, a part (to become its first chapter), or null for the very start. */
   moveChapter(id: string, afterId: string | null): Promise<void>;
+
+  listNotes(): Promise<NoteMeta[]>;
+  createNote(kind: NoteKind, title: string): Promise<string>;
+  /** Resolves to how many links elsewhere were changed (0 unless `updateLinks`). */
+  renameNote(id: string, title: string, updateLinks: boolean): Promise<number>;
+  /** Takes the note out of the book; its file is kept in the book's trash folder. */
+  deleteNote(id: string): Promise<void>;
+  /** The chapters that link to a note. */
+  mentions(id: string): Promise<Mention[]>;
 
   listParts(): Promise<PartMeta[]>;
   /** With a chapter in `before`, it and the chapters after it in its part move into the new part. */
@@ -172,6 +198,8 @@ export interface BookStore {
   exportMarkdown(): Promise<Exported | null>;
   /** Asks where to save. Resolves to null if cancelled. */
   exportEpub(): Promise<Exported | null>;
+  /** Asks where to save. Resolves to null if cancelled. */
+  exportDocx(): Promise<Exported | null>;
   /** Opens the system print dialog for the page. */
   print(): Promise<void>;
   /** Resolves to the path of the backup holding the current book. */

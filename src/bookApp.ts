@@ -7,7 +7,7 @@ import { flatten, moved, partLabel, step } from "./parts";
 import { parseRange } from "./printRange";
 import { describe, imageMarkdown } from "./preview/images";
 import { ChapterSession, errorMessage } from "./session/ChapterSession";
-import { STATUSES, type BookInfo, type PartMeta, type Progress, type ChapterMeta, type Found, type SearchHit, type Status, type TrashedMeta, type Version } from "./store/BookStore";
+import { NOTES, STATUSES, type BookInfo, type Mention, type NoteKind, type NoteMeta, type PartMeta, type Progress, type ChapterMeta, type Found, type SearchHit, type Status, type TrashedMeta, type Version } from "./store/BookStore";
 import { tauriBookStore as store } from "./store/tauriBookStore";
 
 export const session = new ChapterSession(store);
@@ -33,6 +33,10 @@ interface AppState {
   book: BookInfo | null;
   chapters: ChapterMeta[];
   parts: PartMeta[];
+  /** The characters, places and other notes of the story bible. */
+  notes: NoteMeta[];
+  /** The chapters that link to the note on screen. */
+  mentions: Mention[];
   trash: TrashedMeta[];
   autosave: boolean;
   notice: string | null;
@@ -78,6 +82,8 @@ export const useApp = create<AppState>(() => ({
   book: null,
   chapters: [],
   parts: [],
+  notes: [],
+  mentions: [],
   trash: [],
   autosave: localStorage.getItem(AUTOSAVE) !== "off",
   notice: null,
@@ -150,8 +156,14 @@ export async function leave(): Promise<boolean> {
 }
 
 async function refresh() {
-  const [book, chapters, trash, parts] = await Promise.all([store.bookInfo(), store.listChapters(), store.listTrash(), store.listParts()]);
-  set({ book, chapters, trash, parts });
+  const [book, chapters, trash, parts, notes] = await Promise.all([
+    store.bookInfo(),
+    store.listChapters(),
+    store.listTrash(),
+    store.listParts(),
+    store.listNotes(),
+  ]);
+  set({ book, chapters, trash, parts, notes });
   await noteProgress(chapters.reduce((sum, c) => sum + c.words, 0));
 }
 
@@ -170,6 +182,18 @@ async function show(id: string) {
   if (session.state.id === id || !(await leave())) return;
   session.show(id, chapter);
   await refresh();
+  void loadMentions(id);
+}
+
+/** Which chapters link to the note now on screen. Not needed for a chapter. */
+async function loadMentions(id: string) {
+  const isNote = NOTES.some((n) => n.id === id) || get().notes.some((n) => n.id === id);
+  try {
+    const mentions = isNote ? await store.mentions(id) : [];
+    if (session.state.id === id) set({ mentions });
+  } catch (e) {
+    console.error("could not look for links", e);
+  }
 }
 
 async function switchBook(load: () => Promise<BookInfo>) {
@@ -297,7 +321,59 @@ export const setChapterStart = (start: 0 | 1) =>
     await refresh();
   });
 
+export const showNotice = (notice: string) => set({ notice });
+
 export const selectChapter = (id: string) => action(() => show(id));
+export const openNote = selectChapter;
+
+const KIND_NAMES: Record<NoteKind, string> = { character: "character", place: "place", note: "note" };
+
+export const addNote = (kind: NoteKind) =>
+  action(async () => {
+    const title = await askTitle(`New ${KIND_NAMES[kind]}`, "", "Add");
+    if (!title) return;
+    const id = await store.createNote(kind, title);
+    await refresh();
+    await show(id);
+  });
+
+export const renameNote = (note: NoteMeta) =>
+  action(async () => {
+    const answer = await ask({
+      title: `Rename ${note.title}`,
+      message: "Links to it, such as [[" + note.title + "]], can be changed to the new name too.",
+      fields: [{ label: "Title", initial: note.title }],
+      choices: [
+        { label: "Rename and update links", value: "links" },
+        { label: "Rename only", value: "only" },
+      ],
+    });
+    const title = answer?.inputs[0].trim();
+    if (!answer || !title) return;
+    if (!(await settled())) return;
+    const changed = await store.renameNote(note.id, title, answer.choice === "links");
+    await session.reload(); // links in the open text may have changed
+    await refresh();
+    if (changed) set({ info: `Renamed. ${changed} link${changed === 1 ? "" : "s"} updated; the old texts are in their history.` });
+  });
+
+export const deleteNote = (note: NoteMeta) =>
+  action(async () => {
+    const answer = await ask({
+      title: `Delete ${note.title}?`,
+      message: "Links to it will show as missing. Its file is kept in the book's trash folder.",
+      choices: [{ label: "Delete note", value: "delete", danger: true }],
+    });
+    if (!answer) return;
+    if (session.state.id === note.id) {
+      if (!(await leave())) return;
+      session.close();
+    }
+    await store.deleteNote(note.id);
+    await refresh();
+    const first = get().chapters.find((c) => !c.missing);
+    if (!session.state.id && first) await show(first.id);
+  });
 
 /** `afterId` undefined adds at the end. */
 export const addChapter = (afterId?: string) =>
@@ -653,11 +729,12 @@ export const insertImage = (insert: (markdown: string) => void) =>
 
 export const exportBook = () => exportAs("markdown");
 export const exportEpub = () => exportAs("epub");
+export const exportDocx = () => exportAs("docx");
 
-const exportAs = (format: "markdown" | "epub") =>
+const exportAs = (format: "markdown" | "epub" | "docx") =>
   action(async () => {
     if (!(await saveFirst())) return;
-    const exported = await (format === "epub" ? store.exportEpub() : store.exportMarkdown());
+    const exported = await { markdown: store.exportMarkdown, epub: store.exportEpub, docx: store.exportDocx }[format]();
     if (!exported) return;
     const { path, missing } = exported;
     if (missing.length) set({ notice: `Exported to ${path}, but these images could not be included: ${missing.join(", ")}` });

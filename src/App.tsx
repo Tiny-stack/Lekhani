@@ -12,6 +12,7 @@ import { Sidebar } from "./components/Sidebar";
 import { Preview, type PreviewHandle } from "./preview/Preview";
 import { countWords } from "./session/words";
 import { NOTES } from "./store/BookStore";
+import { findNote } from "./notesIndex";
 import { flatten, itemId } from "./parts";
 import { scenes } from "./scenes";
 import { setView, useView, zoom, type Mode } from "./view";
@@ -20,7 +21,7 @@ const MODES: [Mode, string][] = [["read", "Read"], ["write", "Write"], ["split",
 const STATUS = { saved: "Saved", unsaved: "Unsaved", saving: "Saving…", conflict: "Conflict", error: "Save failed" };
 
 export default function App() {
-  const { book, chapters, parts, autosave, notice, info, backupError, find } = app.useApp();
+  const { book, chapters, parts, notes, mentions, autosave, notice, info, backupError, find } = app.useApp();
   const session = useSyncExternalStore(app.session.subscribe, app.session.snapshot);
   const editor = useRef<EditorHandle>(null);
   const preview = useRef<PreviewHandle>(null);
@@ -32,7 +33,9 @@ export default function App() {
   const flat = flatten(chapters, parts);
   const flatIndex = flat.findIndex((i) => itemId(i) === chapter?.id);
   const sceneList = useMemo(() => (chapter ? scenes(text) : []), [chapter, text]);
-  const note = NOTES.find((n) => n.id === session.id);
+  const fixedNote = NOTES.find((n) => n.id === session.id);
+  const bibleNote = notes.find((n) => n.id === session.id);
+  const note = fixedNote ?? bibleNote;
   /** Heading of whatever is open, chapter or note. */
   const heading = chapter ? `Chapter ${chapter.number}: ${chapter.title}` : note?.title;
   const { mode, sidebar, focus } = useView();
@@ -195,6 +198,29 @@ export default function App() {
                     {sceneList.length > 0 && <p className="muted hint">Scenes are split by a line of ---</p>}
                   </Menu>
                 )}
+                {writing && (
+                  <Menu key={`link-${session.id}`} label="Link" title="Link to a note: character, place or other" className="link-menu">
+                    {[...NOTES, ...notes].map((n) => (
+                      <button key={n.id} onClick={(e) => { closeMenu(e); editor.current?.linkTo(n.title); }}>{n.title}</button>
+                    ))}
+                    <p className="muted hint">Selected words stay as the words shown. Ctrl+click a link to open it.</p>
+                  </Menu>
+                )}
+                {note && mentions.length > 0 && (
+                  <Menu key={`mentions-${note.id}`} label={`Linked from ${mentions.length}`} title="The chapters that link to this note" className="scenes-menu">
+                    {mentions.map((m) => (
+                      <button key={m.id} onClick={(e) => { closeMenu(e); void app.selectChapter(m.id); }}>
+                        <span className="muted">{m.number}.</span> {m.title}
+                      </button>
+                    ))}
+                  </Menu>
+                )}
+                {bibleNote && (
+                  <Menu key={`note-${bibleNote.id}`} label="⋯" title="More note actions" className="actions-menu">
+                    <button onClick={(e) => { closeMenu(e); void app.renameNote(bibleNote); }}>Rename…</button>
+                    <button className="danger" onClick={(e) => { closeMenu(e); void app.deleteNote(bibleNote); }}>Delete note…</button>
+                  </Menu>
+                )}
                 <span className="muted">{words.toLocaleString()} words</span>
                 {status}
                 <label>
@@ -245,6 +271,11 @@ export default function App() {
               onHistory={(undo, redo) => setHistory({ undo, redo })}
               onScroll={followScroll}
               onCursor={followSoon}
+              onFollowLink={(target) => {
+                const found = findNote(target, notes);
+                if (found) void app.openNote(found.id);
+                else app.showNotice(`There is no note called “${target}”. Add it from the sidebar.`);
+              }}
             />
           </div>
           {heading && mode !== "write" && (

@@ -84,8 +84,8 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | ID | Requirement | Priority |
 |---|---|---|
 | N1 | World notes and to-do notes | M |
-| N2 | Story bible: characters, places, timeline | S |
-| N3 | Links from chapter text to notes | L |
+| N2 | Story bible: characters and places as notes you add, rename and delete (each starts from a short template), a Timeline note, and the World notes and To do notes; all are searched and can be found by find and replace | S |
+| N3 | Links from text to notes: write [[Ann Lee]] or [[Ann Lee\|the captain]]; links open the note in the preview and with Ctrl+click in the editor, a Link menu inserts them, a note lists the chapters that link to it, renaming a note can update its links, and exports show the words only | L |
 | N4 | Writing goals: words a day, a target for the finished book and a deadline; the sidebar shows today's progress, the days in a row on which the daily goal was met, and the words a day still needed to finish on time. Daily counts are kept in `progress.json` in the book | S |
 
 ### Export and backup
@@ -94,7 +94,7 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 |---|---|---|
 | E1 | Export the book as one Markdown file | M |
 | E2 | Print and save as PDF, for the whole book or chosen chapters (such as 1-4, 2-6 or 1-3, 5), by the numbers shown in the sidebar | M |
-| E3 | Export EPUB (made by the app, with the cover, title page, contents, chapters and images; no Pandoc needed) and DOCX (not yet) | S |
+| E3 | Export EPUB and DOCX, both made by the app with the cover, title page, front matter, contents, parts, chapters and images; no Pandoc needed. The DOCX has real headings and a contents field that Word fills with page numbers when the file is opened | S |
 | E4 | Cover image (printed as the first page), title page (title, subtitle, author), front matter (a dedication or copyright page in Markdown) and a table of contents, for print and PDF, chosen in the print dialog; the title page and front matter also start the exported Markdown. The contents list has no page numbers, because the web view cannot compute them | S |
 | E5 | Automatic local backups | M |
 | E6 | Import existing Markdown files as chapters: several at once, in natural file-name order; a first `# Heading` becomes the chapter title; all or nothing | S |

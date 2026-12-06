@@ -28,6 +28,9 @@ pub struct Meta {
     pub cover: String,
 }
 
+/// Builds a book file from its parts: the file's bytes and the images that were missing.
+pub type Builder = fn(&Meta, &[Chapter], Load, &str) -> Result<(Vec<u8>, Vec<String>)>;
+
 pub type Load<'a> = &'a dyn Fn(&str) -> Result<(Vec<u8>, &'static str)>;
 
 fn escape(text: &str) -> String {

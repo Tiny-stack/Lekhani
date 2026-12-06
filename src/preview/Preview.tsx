@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, type MouseEvent } from "react";
-import { imageUrl } from "../bookApp";
+import { imageUrl, openNote, useApp } from "../bookApp";
+import { findNote } from "../notesIndex";
 import { renderMarkdown } from "./render";
 import { heightOf, pointsIn } from "./sync";
 
@@ -19,15 +20,23 @@ interface Props {
   onRender(): void;
 }
 
-// Following a link would replace the app with a web page.
+// Following a link would replace the app with a web page; a link to a note opens the note.
 const stay = (e: MouseEvent) => {
-  if ((e.target as Element).closest("a")) e.preventDefault();
+  const link = (e.target as Element).closest("a");
+  if (!link) return;
+  e.preventDefault();
+  const note = link.getAttribute("data-note");
+  if (note) void openNote(note);
 };
 
 export const Preview = forwardRef<PreviewHandle, Props>(function Preview(props, ref) {
   const { bookPath, bookTitle, heading, text, onRender } = props;
   const box = useRef<HTMLDivElement>(null);
-  const html = useMemo(() => renderMarkdown(text, (name) => imageUrl(bookPath, name)), [bookPath, text]);
+  const notes = useApp((s) => s.notes);
+  const html = useMemo(
+    () => renderMarkdown(text, (name) => imageUrl(bookPath, name), (title) => findNote(title, notes)?.id),
+    [bookPath, text, notes],
+  );
 
   useLayoutEffect(onRender, [html]);
 

@@ -205,7 +205,7 @@ Tick **Typewriter scrolling** in the Aa menu to keep the line you are writing in
 
 ## Export as EPUB
 
-**Export EPUB** in the sidebar saves the book as an EPUB 3 e-book, for e-readers and reading apps. It has the cover, title page, front matter, a contents list, every chapter and the images they use. Raw HTML in your text is shown as text, and links other than web, mail and in-page links are removed. The language is set to English. Check the result in your reading app. DOCX export is not built yet.
+**Export EPUB** in the sidebar saves the book as an EPUB 3 e-book, for e-readers and reading apps. It has the cover, title page, front matter, a contents list, every chapter and the images they use. Raw HTML in your text is shown as text, and links other than web, mail and in-page links are removed. The language is set to English. Check the result in your reading app.
 
 ## Parts and scenes
 
@@ -214,3 +214,13 @@ Tick **Typewriter scrolling** in the Aa menu to keep the line you are writing in
 Print, EPUB and the exported Markdown show each part's title before its first chapter, and the contents list groups the chapters. In the Markdown, parts are `##` headings and chapters `###` when a book has parts.
 
 **Scenes** are the stretches of a chapter between lines of `---` (or `***`). The **Scenes** menu above the text lists them with their first words and word counts; choose one to jump to it. **Split chapter here…** in the chapter's **⋯** menu moves the text from the cursor's line on into a new chapter after this one; the chapter's whole earlier text stays in its History.
+
+## Story bible and links to notes
+
+Under **Notes** in the sidebar, besides World notes, Timeline and To do, you can add **Characters**, **Places** and **Other notes**. Each has its own page, starting from a short template for characters and places. Titles must be different from each other and cannot contain `[`, `]` or `|`. A note's **⋯** menu above the text renames or deletes it; a deleted note's file goes to the book's `trash` folder.
+
+Write `[[Ann Lee]]` in a chapter or note to link to that note, or `[[Ann Lee|the captain]]` to show other words. In the preview the link opens the note; in the editor, Ctrl+click (Cmd+click on a Mac) opens it. The **Link** menu inserts one at the cursor, using any words you have selected as the words shown. A link to a note that does not exist is shown greyed out. A note's **Linked from** menu lists the chapters that link to it. When you rename a note you can choose **Rename and update links**: links elsewhere follow the new name, and each changed text is kept in its history. Printing, EPUB and Markdown export show only the words of a link.
+
+## Export as Word
+
+**Export as Word** in the sidebar saves the book as a `.docx` file for editors, agents and anyone who works in Word or LibreOffice. It has the cover, title page, front matter, a contents page, parts and chapters as real headings (each chapter starts on a new page), bold and italic, quotes, bullet and numbered lists, scene breaks, links and images with their captions. The contents page is a Word field: when you open the file, Word asks whether to update fields. Say yes to fill in the page numbers. The page is A4 with page numbers in the footer; change it in Word if you need Letter. WebP images cannot be included, and are reported.

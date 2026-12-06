@@ -243,3 +243,17 @@ dialog .dialog-image { display: block; max-width: 11rem; max-height: 15rem; marg
 .scenes-menu .panel button { border: 0; text-align: left; display: flex; gap: 0.4rem; padding-block: 0.4rem; }
 .scenes-menu .panel button > :nth-child(2) { flex: 1; }
 .scenes-menu .panel p { margin: 0.3rem 0.5rem; }
+
+.note-link { color: var(--accent); text-decoration: none; border-bottom: 1px dotted var(--accent); cursor: pointer; }
+.note-link.missing { color: var(--muted); border-bottom-style: dashed; cursor: help; }
+@media print { .print .note-link { color: inherit; border: 0; } }
+
+.bible summary { cursor: pointer; color: var(--muted); font-size: 0.85rem; padding: 0.3rem 0.4rem; }
+.bible button { display: block; width: 100%; border: 0; text-align: left; color: var(--muted); padding-left: 1.2rem; }
+.bible button[aria-current="true"] { color: var(--accent); background: var(--hover); }
+.bible .add-note { opacity: 0.7; }
+
+.link-menu .panel { right: 0; width: 15rem; padding: 0.3rem; max-height: 60vh; overflow-y: auto; }
+.link-menu .panel button { border: 0; text-align: left; padding-block: 0.4rem; }
+.hint { font-size: 0.78rem; }
+.export { display: grid; grid-template-columns: auto 1fr 1fr 1fr; gap: 0.4rem; align-items: center; }

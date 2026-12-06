@@ -3,10 +3,16 @@ import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import * as app from "../bookApp";
 import { flatten, followed, itemId, partLabel } from "../parts";
-import { NOTES, type ChapterMeta, type PartMeta } from "../store/BookStore";
+import { NOTES, type ChapterMeta, type NoteKind, type PartMeta } from "../store/BookStore";
 import { closeMenu, Menu } from "./Menu";
 import { Search } from "./Search";
 import { Replace } from "./Replace";
+
+const GROUPS: { kind: NoteKind; label: string }[] = [
+  { kind: "character", label: "Characters" },
+  { kind: "place", label: "Places" },
+  { kind: "note", label: "Other notes" },
+];
 
 function PartRow({ part, number, first, last }: { part: PartMeta; number: number; first: boolean; last: boolean }) {
   // A heading can be dropped on, so a chapter can become the first of its part, but not dragged.
@@ -57,7 +63,7 @@ function Row({ chapter, words, current }: { chapter: ChapterMeta; words: number;
 }
 
 export function Sidebar({ currentId, liveWords }: { currentId: string | null; liveWords: number }) {
-  const { book, chapters, parts, trash, search, replacing, lastBackup, progress } = app.useApp();
+  const { book, chapters, parts, notes, trash, search, replacing, lastBackup, progress } = app.useApp();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -126,6 +132,20 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
               ✎ {note.title}
             </button>
           ))}
+          {GROUPS.map(({ kind, label }) => {
+            const mine = notes.filter((n) => n.kind === kind);
+            return (
+              <details key={kind} className="bible" open={mine.length > 0 || undefined}>
+                <summary>{label} ({mine.length})</summary>
+                {mine.map((note) => (
+                  <button key={note.id} aria-current={note.id === currentId} onClick={() => app.openNote(note.id)}>
+                    {note.title}
+                  </button>
+                ))}
+                <button className="add-note" onClick={() => app.addNote(kind)}>+ Add</button>
+              </details>
+            );
+          })}
         </section>
 
         {trash.length > 0 && (
@@ -185,9 +205,13 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
             </button>
           ))}
         </div>
+        <div className="export" role="group" aria-label="Export">
+          <span>Export as</span>
+          <button onClick={app.exportBook} title="Export the book as one Markdown file">Markdown</button>
+          <button onClick={app.exportEpub} title="Export the book as an EPUB e-book">EPUB</button>
+          <button onClick={app.exportDocx} title="Export the book as a Word document">Word</button>
+        </div>
         <div className="actions">
-          <button onClick={app.exportBook} title="Export the book as one Markdown file">Export .md</button>
-          <button onClick={app.exportEpub} title="Export the book as an EPUB e-book">Export EPUB</button>
           <button onClick={app.printBook} title="Print the book, or save it as a PDF">Print / PDF</button>
           <button onClick={app.backUpNow} title="Backups are kept in the book's backups folder">Back up</button>
         </div>
