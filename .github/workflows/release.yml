@@ -47,4 +47,4 @@ jobs:
           body: Download the installer for your system below. The installers are not signed.
           generate_release_notes: true
           fail_on_unmatched_files: true
-          files: dist/*
+          files: dist/**/*
