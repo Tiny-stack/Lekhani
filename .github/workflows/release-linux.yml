@@ -1,27 +1,16 @@
 name: Release (Linux)
 
-# Push a tag such as v0.1.0, or start it by hand from the Actions tab.
-# Each system has its own workflow, so a failure on one does not stop the others.
-# Every installer goes to the same draft release: nothing is public until you publish it.
+# Builds the installers for this system. release.yml calls it when a tag is pushed;
+# start it by hand from the Actions tab to get the installers as downloads without a release.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
-concurrency:
-  group: release-linux-${{ github.ref }}
-
 jobs:
-  version:
-    uses: ./.github/workflows/version.yml
-
   build:
-    needs: version
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -61,12 +50,14 @@ jobs:
         working-directory: src-tauri
 
       - uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: v__VERSION__
-          releaseName: Lekhani v__VERSION__
-          releaseBody: Download the installer for your system below. The installers are not signed.
-          releaseDraft: true
-          prerelease: false
           args: --target ${{ matrix.target }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.target }}
+          path: |
+            src-tauri/target/${{ matrix.target }}/release/bundle/appimage/*.AppImage
+            src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb
+            src-tauri/target/${{ matrix.target }}/release/bundle/rpm/*.rpm
+          if-no-files-found: error

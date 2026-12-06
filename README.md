@@ -82,13 +82,13 @@ The AppImage needs no installation: make it executable and run it.
 The workflows are in `.github/workflows/`:
 
 - `ci.yml` tests on Linux, Windows and macOS for pushes to `main` and for pull requests.
-- `release-linux.yml`, `release-windows.yml` and `release-macos.yml` (Apple silicon
-  and Intel) each test and build their own installers and attach them to the same
-  **draft** release. They run separately, so a failure on one system does not stop
-  the others. `version.yml` is shared: it stops all three if the version numbers differ.
-
-The three start together, so on rare occasions each may create its own draft for the
-tag. If that happens, move the files into one draft and delete the other.
+- `release.yml` runs when a `v*` tag is pushed. It checks the version numbers
+  (`version.yml`), calls `release-linux.yml`, `release-windows.yml` and
+  `release-macos.yml` (Apple silicon and Intel), which each test and build their own
+  installers, then one `publish` job creates the GitHub release with every installer
+  that was built. The systems build separately, so a failure on one does not stop the
+  others: the release simply lacks that system's installers. Re-run the failed jobs
+  and the publish job to add them.
 
 To make a release:
 
@@ -97,7 +97,7 @@ To make a release:
    `src-tauri`) so both lock files follow.
 2. Commit and push.
 3. Tag and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
-4. When the workflow finishes, check the draft on the Releases page and publish it.
+4. When the workflow finishes, the release appears on the Releases page with the installers.
 
 The installers are not signed, so Windows and macOS will warn people who open them.
 
