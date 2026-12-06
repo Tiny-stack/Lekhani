@@ -6,6 +6,7 @@ mod files;
 mod history;
 mod images;
 mod import;
+mod progress;
 mod replace;
 mod search;
 
@@ -20,11 +21,30 @@ pub fn run() {
                 responder.respond(commands::serve_image(&app, request.uri().path()));
             });
         })
+        .setup(|app| {
+            use tauri::Manager;
+            // The Linux web view does not check spelling unless asked.
+            #[cfg(target_os = "linux")]
+            if let Some(window) = app.get_webview_window("main") {
+                window.with_webview(|webview| {
+                    use webkit2gtk::{WebContextExt, WebViewExt};
+                    if let Some(context) = webview.inner().context() {
+                        context.set_spell_checking_enabled(true);
+                    }
+                })?;
+            }
+            #[cfg(not(target_os = "linux"))]
+            let _ = app;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::create_book,
             commands::open_book,
             commands::book_info,
             commands::rename_book,
+            commands::set_front,
+            commands::set_goals,
+            commands::record_progress,
             commands::set_chapter_start,
             commands::list_chapters,
             commands::create_chapter,
@@ -41,6 +61,7 @@ pub fn run() {
             commands::save_version,
             commands::restore_version,
             commands::search,
+            commands::set_chapter_details,
             commands::find_all,
             commands::replace_all,
             commands::export_markdown,

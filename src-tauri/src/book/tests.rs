@@ -364,3 +364,49 @@ fn replaces_only_in_the_chosen_documents_and_keeps_the_old_text() {
     assert_eq!(book.list_versions(&ids[0]).unwrap().len(), 1);
     assert!(book.replace_all("ann", "x", false, &["nope".to_string()]).is_err());
 }
+
+#[test]
+fn keeps_status_and_synopsis_through_the_trash() {
+    let (_dir, book) = new_book();
+    let id = add(&book, &["One"]).remove(0);
+    book.set_details(&id, "draft", "  Ann leaves.  ").unwrap();
+    assert!(book.set_details(&id, "done", "").is_err());
+    assert!(book.set_details(&id, "", &"x".repeat(2001)).is_err());
+    let chapter = &book.list_chapters().unwrap()[0];
+    assert_eq!((chapter.status.as_str(), chapter.synopsis.as_str()), ("draft", "Ann leaves."));
+    book.trash_chapter(&id).unwrap();
+    book.restore_chapter(&id).unwrap();
+    let again = Book::open(&book.root).unwrap().list_chapters().unwrap();
+    assert_eq!(again[0].status, "draft");
+    assert_eq!(again[0].synopsis, "Ann leaves.");
+}
+
+#[test]
+fn the_title_page_is_kept_and_exported() {
+    let (dir, book) = new_book();
+    add(&book, &["One"]);
+    book.set_front(" A Tale ", "Ann\nLee", "For Bo.", "cover.png").unwrap();
+    assert!(book.set_front("", "", &"x".repeat(5001), "").is_err());
+    assert!(book.set_front("", "", "", "../x.png").is_err());
+    let info = Book::open(&book.root).unwrap().info().unwrap();
+    assert_eq!((info.subtitle.as_str(), info.author.as_str(), info.front.as_str()), ("A Tale", "Ann Lee", "For Bo."));
+    assert_eq!(info.cover, "cover.png");
+    let out = dir.path().join("out.md");
+    book.export_markdown(&out).unwrap();
+    let text = std::fs::read_to_string(out).unwrap();
+    assert!(text.starts_with("# My Book\n\n*A Tale*\n\nby Ann Lee\n\nFor Bo.\n\n## Chapter 1"), "{text}");
+}
+
+#[test]
+fn goals_are_kept_and_progress_is_counted() {
+    let (_dir, book) = new_book();
+    book.set_goals(500, 10_000, "2026-12-31").unwrap();
+    assert!(book.set_goals(1, 1, "31/12/2026").is_err());
+    let info = Book::open(&book.root).unwrap().info().unwrap();
+    assert_eq!((info.daily_goal, info.target, info.deadline.as_str()), (500, 10_000, "2026-12-31"));
+    assert_eq!(book.record_progress("2026-12-06", 1000).unwrap().today, 0);
+    let s = book.record_progress("2026-12-06", 1600).unwrap();
+    assert_eq!((s.today, s.streak, s.remaining), (600, 1, 8400));
+    assert_eq!(s.per_day, Some(8400_usize.div_ceil(26)));
+    assert!(book.record_progress("not a date", 1).is_err());
+}

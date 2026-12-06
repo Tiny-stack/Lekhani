@@ -108,7 +108,7 @@ pub fn add(root: &Path, source: &Path) -> Result<String> {
 }
 
 /// A single file name: nothing that could point outside the images folder.
-fn is_name(name: &str) -> bool {
+pub fn is_name(name: &str) -> bool {
     !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', ':', '\0'])
 }
 

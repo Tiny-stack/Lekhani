@@ -63,6 +63,27 @@ pub fn book_info(state: State<OpenBook>) -> Result<BookInfo> {
 }
 
 #[tauri::command]
+pub fn set_front(
+    state: State<OpenBook>,
+    subtitle: String,
+    author: String,
+    front: String,
+    cover: String,
+) -> Result<()> {
+    state.with(|b| b.set_front(&subtitle, &author, &front, &cover))
+}
+
+#[tauri::command]
+pub fn set_goals(state: State<OpenBook>, daily: u32, target: u32, deadline: String) -> Result<()> {
+    state.with(|b| b.set_goals(daily, target, &deadline))
+}
+
+#[tauri::command]
+pub fn record_progress(state: State<OpenBook>, today: String, total: usize) -> Result<crate::progress::Summary> {
+    state.with(|b| b.record_progress(&today, total))
+}
+
+#[tauri::command]
 pub fn rename_book(state: State<OpenBook>, title: String) -> Result<()> {
     state.with(|b| b.rename(&title))
 }
@@ -154,6 +175,11 @@ pub fn restore_version(state: State<OpenBook>, id: String, version: i64) -> Resu
 #[tauri::command]
 pub fn search(state: State<OpenBook>, query: String) -> Result<Vec<SearchHit>> {
     state.with(|b| b.search(&query))
+}
+
+#[tauri::command]
+pub fn set_chapter_details(state: State<OpenBook>, id: String, status: String, synopsis: String) -> Result<()> {
+    state.with(|b| b.set_details(&id, &status, &synopsis))
 }
 
 #[tauri::command]

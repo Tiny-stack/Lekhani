@@ -3,9 +3,10 @@
 import { join } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
+import { parseRange } from "./printRange";
 import { describe, imageMarkdown } from "./preview/images";
 import { ChapterSession, errorMessage } from "./session/ChapterSession";
-import type { BookInfo, ChapterMeta, Found, SearchHit, TrashedMeta, Version } from "./store/BookStore";
+import { STATUSES, type BookInfo, type Progress, type ChapterMeta, type Found, type SearchHit, type Status, type TrashedMeta, type Version } from "./store/BookStore";
 import { tauriBookStore as store } from "./store/tauriBookStore";
 
 export const session = new ChapterSession(store);
@@ -13,8 +14,10 @@ export const session = new ChapterSession(store);
 export interface Prompt {
   title: string;
   message?: string;
+  /** A picture shown above the fields. */
+  image?: { src: string; alt: string };
   /** Present when the dialog asks for text. */
-  fields?: { label: string; initial?: string; optional?: boolean }[];
+  fields?: { label: string; initial?: string; optional?: boolean; options?: { value: string; label: string }[]; long?: boolean; maxLength?: number }[];
   choices: { label: string; value: string; danger?: boolean }[];
   resolve: (answer: Answer | null) => void;
 }
@@ -34,15 +37,33 @@ interface AppState {
   prompt: Prompt | null;
   /** null while the search panel is closed. */
   search: { query: string; hits: SearchHit[] | null } | null;
+  /** How today's writing stands against the goals. */
+  progress: Progress | null;
   /** Whether the find and replace panel is open. */
   replacing: boolean;
   /** Text to select once its chapter is on screen. */
   find: { text: string } | null;
-  history: { id: string; versions: Version[]; chosen: { version: Version; text: string } | null } | null;
+  history: {
+    id: string;
+    versions: Version[];
+    chosen: { version: Version; text: string } | null;
+    /** The text the chosen version is compared with, side by side. */
+    compare: { against: "current" | number; text: string } | null;
+  } | null;
   /** A success message, as opposed to `notice`. */
   info: string | null;
   /** The whole book, rendered for printing. */
-  printing: { path: string; title: string; chapters: { heading: string; text: string }[] } | null;
+  printing: {
+    path: string;
+    title: string;
+    subtitle: string;
+    author: string;
+    front: string;
+    cover: string;
+    titlePage: boolean;
+    contents: boolean;
+    chapters: { id: string; heading: string; text: string }[];
+  } | null;
   backupError: string | null;
   lastBackup: Date | null;
 }
@@ -59,6 +80,7 @@ export const useApp = create<AppState>(() => ({
   prompt: null,
   search: null,
   replacing: false,
+  progress: null,
   find: null,
   history: null,
   info: null,
@@ -126,6 +148,17 @@ export async function leave(): Promise<boolean> {
 async function refresh() {
   const [book, chapters, trash] = await Promise.all([store.bookInfo(), store.listChapters(), store.listTrash()]);
   set({ book, chapters, trash });
+  await noteProgress(chapters.reduce((sum, c) => sum + c.words, 0));
+}
+
+/** Goals are a convenience: a problem here must not stop the book opening or saving. */
+async function noteProgress(total: number) {
+  try {
+    const today = new Date().toLocaleDateString("en-CA"); // 2026-12-31, on the writer's clock
+    set({ progress: await store.recordProgress(today, total) });
+  } catch (e) {
+    console.error("could not record progress", e);
+  }
 }
 
 async function show(id: string) {
@@ -140,7 +173,7 @@ async function switchBook(load: () => Promise<BookInfo>) {
   const previous = session.state.id;
   session.close();
   await runBackup();
-  set({ search: null, replacing: false, find: null, history: null, printing: null, lastBackup: null, backupError: null });
+  set({ search: null, replacing: false, progress: null, find: null, history: null, printing: null, lastBackup: null, backupError: null });
   try {
     const book = await load();
     localStorage.setItem(LAST_BOOK, book.path);
@@ -185,6 +218,75 @@ export const renameBook = () =>
     await refresh();
   });
 
+export const editFront = () =>
+  action(async () => {
+    const book = get().book;
+    if (!book) return;
+    let [subtitle, author, front, cover] = [book.subtitle, book.author, book.front, book.cover];
+    // Choosing a cover brings the dialog back, with the cover shown and nothing lost.
+    for (;;) {
+      const answer = await ask({
+        title: "Title page and front matter",
+        message: cover
+          ? `Cover image: ${cover}. It prints as the first page.`
+          : "No cover image. Used when you print or save as PDF, and at the top of the exported Markdown.",
+        image: cover ? { src: imageUrl(book.path, cover), alt: "Cover preview" } : undefined,
+        fields: [
+          { label: "Subtitle", initial: subtitle, optional: true },
+          { label: "Author", initial: author, optional: true },
+          { label: "Front matter: a dedication or copyright line, in Markdown", initial: front, optional: true, long: true, maxLength: 5000 },
+        ],
+        choices: [
+          { label: "Save", value: "ok" },
+          { label: cover ? "Change cover…" : "Choose cover…", value: "cover" },
+          ...(cover ? [{ label: "Remove cover", value: "none", danger: true }] : []),
+        ],
+      });
+      if (!answer) return;
+      [subtitle, author, front] = answer.inputs;
+      if (answer.choice === "ok") break;
+      if (answer.choice === "none") cover = "";
+      else if (await store.chooseImage()) cover = await store.addImage();
+    }
+    await store.setFront(subtitle, author, front, cover);
+    await refresh();
+  });
+
+export const editGoals = () =>
+  action(async () => {
+    const book = get().book;
+    if (!book) return;
+    let message = "Leave a box empty for no goal. Your streak counts days on which you wrote at least the daily goal.";
+    let [daily, target, deadline] = [book.dailyGoal || "", book.target || "", book.deadline];
+    for (;;) {
+      const answer = await ask({
+        title: "Writing goals",
+        message,
+        fields: [
+          { label: "Words to write each day", initial: String(daily), optional: true },
+          { label: "Words in the finished book", initial: String(target), optional: true },
+          { label: "Deadline, written 2026-12-31", initial: deadline, optional: true },
+        ],
+        choices: [{ label: "Save", value: "ok" }],
+      });
+      if (!answer) return;
+      [daily, target, deadline] = answer.inputs.map((s) => s.trim());
+      const numbers = [daily, target].map((s) => (s === "" ? 0 : /^\d{1,9}$/.test(String(s)) ? Number(s) : NaN));
+      if (numbers.some(Number.isNaN)) {
+        message = "Write the goals as whole numbers, such as 500 or 80000.";
+        continue;
+      }
+      try {
+        await store.setGoals(numbers[0], numbers[1], String(deadline));
+      } catch (e) {
+        message = errorMessage(e);
+        continue;
+      }
+      break;
+    }
+    await refresh();
+  });
+
 export const setChapterStart = (start: 0 | 1) =>
   action(async () => {
     await store.setChapterStart(start);
@@ -211,6 +313,21 @@ export const importChapters = () =>
     await refresh();
     await show(ids[0]);
     set({ info: `Imported ${ids.length} chapter${ids.length === 1 ? "" : "s"}.` });
+  });
+
+export const editDetails = (chapter: ChapterMeta) =>
+  action(async () => {
+    const answer = await ask({
+      title: `Chapter ${chapter.number}: status and synopsis`,
+      fields: [
+        { label: "Status", initial: chapter.status, optional: true, options: STATUSES.map((s) => ({ ...s })) },
+        { label: "Synopsis", initial: chapter.synopsis, optional: true, long: true },
+      ],
+      choices: [{ label: "Save", value: "ok" }],
+    });
+    if (!answer) return;
+    await store.setChapterDetails(chapter.id, answer.inputs[0] as Status, answer.inputs[1]);
+    await refresh();
   });
 
 export const renameChapter = (chapter: ChapterMeta) =>
@@ -348,7 +465,7 @@ export const openHit = (hit: SearchHit) =>
   });
 
 async function loadHistory(id: string) {
-  set({ history: { id, versions: await store.listVersions(id), chosen: null } });
+  set({ history: { id, versions: await store.listVersions(id), chosen: null, compare: null } });
 }
 
 export const openHistory = () =>
@@ -360,6 +477,21 @@ export const openHistory = () =>
   });
 
 export const closeHistory = () => set({ history: null });
+
+/** Shows the chosen version beside the current text, or beside another version. */
+export const compareWith = (against: "current" | number | null) =>
+  action(async () => {
+    const history = get().history;
+    if (!history) return;
+    if (against === null) return set({ history: { ...history, compare: null } });
+    // With no version chosen yet, start from the newest.
+    const version = history.chosen?.version ?? history.versions[0];
+    if (!version) return;
+    const chosen = history.chosen ?? { version, text: await store.readVersion(history.id, version.id) };
+    const text = against === "current" ? (await store.readChapter(history.id)).text : await store.readVersion(history.id, against);
+    const now = get().history;
+    if (now?.id === history.id) set({ history: { ...now, chosen, compare: { against, text } } });
+  });
 
 export const chooseVersion = (version: Version) =>
   action(async () => {
@@ -491,14 +623,63 @@ export const printBook = () =>
   action(async () => {
     if (!(await saveFirst())) return;
     await refresh();
+    const present = get().chapters;
+    let wanted = present;
+    let matter = "both";
+    const first = Math.min(...present.map((c) => c.number));
+    const last = Math.max(...present.map((c) => c.number));
+    let message = `Chapters ${first} to ${last}. Write all, a range such as 1-4 or 2-6, or several such as 1-3, 5.`;
+    for (;;) {
+      const answer = await ask({
+        title: "Print or save as PDF",
+        message,
+        fields: [
+          { label: "Chapters", initial: "all", optional: true },
+          {
+            label: "Front pages",
+            initial: matter,
+            optional: true,
+            options: [
+              { value: "both", label: "Cover, title page and contents" },
+              { value: "title", label: "Cover and title page only" },
+              { value: "contents", label: "Contents only" },
+              { value: "none", label: "None" },
+            ],
+          },
+        ],
+        choices: [{ label: "Continue", value: "ok" }],
+      });
+      if (!answer) return;
+      matter = answer.inputs[1];
+      const range = parseRange(answer.inputs[0]);
+      if (!range.ok) {
+        message = range.error;
+        continue;
+      }
+      wanted = present.filter((c) => range.numbers(c.number));
+      if (wanted.length) break;
+      message = `There are no chapters in that range. The chapters are ${first} to ${last}.`;
+    }
     const chapters = [];
-    for (const c of get().chapters) {
+    for (const c of wanted) {
       // Reading fails for a missing file, so nothing is silently left out.
       const { text } = await store.readChapter(c.id);
-      chapters.push({ heading: `Chapter ${c.number}: ${c.title}`, text });
+      chapters.push({ id: c.id, heading: `Chapter ${c.number}: ${c.title}`, text });
     }
-    const { path, title } = get().book!;
-    set({ printing: { path, title, chapters } });
+    const { path, title, subtitle, author, front, cover } = get().book!;
+    set({
+      printing: {
+        path,
+        title,
+        subtitle,
+        author,
+        front,
+        cover: matter === "none" || matter === "contents" ? "" : cover,
+        titlePage: matter === "both" || matter === "title",
+        contents: matter === "both" || matter === "contents",
+        chapters,
+      },
+    });
     // Let the pages appear in the document before the dialog opens.
     await new Promise((done) => setTimeout(done, 100));
     const broken = await unloadedImages([...document.querySelectorAll<HTMLImageElement>(".print img")]);

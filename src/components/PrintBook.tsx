@@ -2,21 +2,51 @@ import { useMemo } from "react";
 import { imageUrl, useApp } from "../bookApp";
 import { renderMarkdown } from "../preview/render";
 
-/** The whole book, hidden on screen and shown only on paper. */
+/** The book, hidden on screen and shown only on paper. */
 export function PrintBook() {
   const book = useApp((s) => s.printing);
-  const chapters = useMemo(
-    () => book?.chapters.map((c) => ({ heading: c.heading, html: renderMarkdown(c.text, (name) => imageUrl(book.path, name)) })),
+  const html = useMemo(
+    () => {
+      if (!book) return null;
+      const render = (text: string) => renderMarkdown(text, (name) => imageUrl(book.path, name));
+      return { front: render(book.front), chapters: book.chapters.map((c) => render(c.text)) };
+    },
     [book],
   );
-  if (!book) return null;
+  if (!book || !html) return null;
   return (
     <div className="print">
-      <h1 className="book-name">{book.title}</h1>
-      {chapters!.map((c, i) => (
-        <section key={i}>
+      {book.cover && (
+        <section className="cover">
+          <img src={imageUrl(book.path, book.cover)} alt="Cover" />
+        </section>
+      )}
+      {book.titlePage && (
+        <>
+          <section className="title-page">
+            <h1 className="book-name">{book.title}</h1>
+            {book.subtitle && <p className="subtitle">{book.subtitle}</p>}
+            {book.author && <p className="author">{book.author}</p>}
+          </section>
+          {book.front && <section className="front" dangerouslySetInnerHTML={{ __html: html.front }} />}
+        </>
+      )}
+      {book.contents && (
+        <section className="contents">
+          <h2 className="chapter-title">Contents</h2>
+          <ol>
+            {book.chapters.map((c) => (
+              <li key={c.id}>
+                <a href={`#print-${c.id}`}>{c.heading}</a>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {book.chapters.map((c, i) => (
+        <section key={c.id} id={`print-${c.id}`}>
           <h2 className="chapter-title">{c.heading}</h2>
-          <div dangerouslySetInnerHTML={{ __html: c.html }} />
+          <div dangerouslySetInnerHTML={{ __html: html.chapters[i] }} />
         </section>
       ))}
     </div>

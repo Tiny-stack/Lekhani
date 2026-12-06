@@ -33,7 +33,7 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | F6 | Remove a chapter to a trash, with restore and permanent delete | M |
 | F7 | Show word count per chapter and for the whole book | M |
 | F8 | Group chapters into parts, and split chapters into scenes | L |
-| F9 | Give each chapter a status and synopsis | S |
+| F9 | Give each chapter a status (idea, draft, revising, final) and a synopsis of up to 2000 characters; the status shows as a coloured dot in the sidebar and the synopsis as a tooltip; both stay with the chapter through the trash | S |
 
 ### Writing and preview
 
@@ -45,8 +45,8 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | W4 | Autosave (can be switched off) and manual save, with visible save state | M |
 | W5 | Undo and redo | M |
 | W6 | Light and dark themes, adjustable font and line width | M |
-| W7 | Spell check | S |
-| W8 | Typewriter scrolling | L |
+| W7 | Spell check: misspelled words underlined while writing, using the system dictionaries; can be switched off in the Aa menu | S |
+| W8 | Typewriter scrolling: an option in the Aa menu that keeps the line being written in the middle of the screen, when typing or moving with the keys | L |
 | W9 | Zoom the whole window in and out (50% to 200%) by keyboard, mouse wheel and on screen, with reset; remembered between sessions | M |
 | W10 | In Split mode, the preview follows the editor while writing and scrolling; scrolling the preview does not move the editor | M |
 
@@ -75,7 +75,7 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 |---|---|---|
 | R1 | Search across the whole book | M |
 | R2 | Version history per chapter, with restore | M |
-| R3 | Side-by-side comparison of versions | S |
+| R3 | Side-by-side comparison of a saved version with the current text or another version: changed words marked, long unchanged stretches folded | S |
 | R4 | Find and replace across the book: plain text, optional match case, a preview of each chapter with its count and first match, untick chapters to leave out; the old text of each changed chapter goes to its history; image links are never changed | S |
 | R5 | Comments and annotations | L |
 
@@ -86,16 +86,16 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | N1 | World notes and to-do notes | M |
 | N2 | Story bible: characters, places, timeline | S |
 | N3 | Links from chapter text to notes | L |
-| N4 | Word goals, deadlines and writing streaks | S |
+| N4 | Writing goals: words a day, a target for the finished book and a deadline; the sidebar shows today's progress, the days in a row on which the daily goal was met, and the words a day still needed to finish on time. Daily counts are kept in `progress.json` in the book | S |
 
 ### Export and backup
 
 | ID | Requirement | Priority |
 |---|---|---|
 | E1 | Export the book as one Markdown file | M |
-| E2 | Print and save as PDF | M |
+| E2 | Print and save as PDF, for the whole book or chosen chapters (such as 1-4, 2-6 or 1-3, 5), by the numbers shown in the sidebar | M |
 | E3 | Export EPUB and DOCX | S |
-| E4 | Title page, front matter and table of contents | S |
+| E4 | Cover image (printed as the first page), title page (title, subtitle, author), front matter (a dedication or copyright page in Markdown) and a table of contents, for print and PDF, chosen in the print dialog; the title page and front matter also start the exported Markdown. The contents list has no page numbers, because the web view cannot compute them | S |
 | E5 | Automatic local backups | M |
 | E6 | Import existing Markdown files as chapters: several at once, in natural file-name order; a first `# Heading` becomes the chapter title; all or nothing | S |
 | E7 | Sync between devices | L |

@@ -2,7 +2,7 @@ import { Menu } from "./Menu";
 import { SIZES, setView, useView, WIDTHS, zoom as zoomBy, type View } from "../view";
 
 export function Appearance() {
-  const { theme, font, size, width, zoom } = useView();
+  const { theme, font, size, width, zoom, spell, typewriter } = useView();
 
   return (
     <Menu label="Aa" title="Theme, font, line width and zoom" className="appearance">
@@ -34,6 +34,14 @@ export function Appearance() {
         <label>
           Line width ({width})
           <input type="range" {...WIDTHS} value={width} onChange={(e) => setView({ width: Number(e.target.value) })} />
+        </label>
+        <label className="check" title="Keeps the line you are writing in the middle of the screen">
+          <input type="checkbox" checked={typewriter} onChange={(e) => setView({ typewriter: e.target.checked })} />
+          Typewriter scrolling
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={spell} onChange={(e) => setView({ spell: e.target.checked })} />
+          Check spelling
         </label>
     </Menu>
   );

@@ -15,10 +15,12 @@ use crate::files::{inside, revision, write_atomic};
 use crate::history::{History, Source, Version};
 use crate::images;
 use crate::import;
+use crate::progress::{self, Progress, Summary};
 use crate::replace::{self, Found};
 use crate::search::{self, Document, SearchHit};
 
 const MANIFEST: &str = "book.json";
+const PROGRESS: &str = "progress.json";
 const FORMAT: u32 = 1;
 const CHAPTERS: &str = "chapters";
 const TRASH: &str = "trash";
@@ -28,16 +30,46 @@ const FOLDERS: [&str; 6] = [CHAPTERS, NOTES, TRASH, images::FOLDER, APP, "backup
 /// The book's notes. They are read and saved like chapters, under these ids.
 const NOTE_NAMES: [(&str, &str); 2] = [("world", "World notes"), ("todo", "To do")];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Settings {
     chapter_start: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    subtitle: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    author: String,
+    /// Markdown for the page after the title page: a dedication, a copyright line.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    front: String,
+    /// A file in `images` that is printed as the first page.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    cover: String,
+    /// Words to write each day; 0 for no goal.
+    #[serde(default)]
+    daily_goal: u32,
+    /// Words the finished book should have; 0 for no target.
+    #[serde(default)]
+    target: u32,
+    /// The day the book should be finished, as 2026-12-31; empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    deadline: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+const LONGEST_NAME: usize = 200;
+const LONGEST_FRONT: usize = 5000;
+
+/// What a chapter's status may be; empty means none.
+const STATUSES: [&str; 4] = ["idea", "draft", "revising", "final"];
+const LONGEST_SYNOPSIS: usize = 2000;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Entry {
     id: String,
     title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    status: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    synopsis: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -46,6 +78,10 @@ struct Trashed {
     id: String,
     title: String,
     trashed_at: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    status: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    synopsis: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -63,6 +99,13 @@ pub struct BookInfo {
     pub path: String,
     pub title: String,
     pub chapter_start: u32,
+    pub subtitle: String,
+    pub author: String,
+    pub front: String,
+    pub cover: String,
+    pub daily_goal: u32,
+    pub target: u32,
+    pub deadline: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -75,6 +118,9 @@ pub struct ChapterMeta {
     pub words: usize,
     /// True when the chapter's file cannot be found.
     pub missing: bool,
+    /// "idea", "draft", "revising", "final", or empty.
+    pub status: String,
+    pub synopsis: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -180,7 +226,7 @@ impl Book {
         book.store(&Manifest {
             format: FORMAT,
             title,
-            settings: Settings { chapter_start: 1 },
+            settings: Settings { chapter_start: 1, ..Settings::default() },
             chapters: Vec::new(),
             trash: Vec::new(),
         })?;
@@ -205,6 +251,13 @@ impl Book {
             path: self.root.display().to_string(),
             title: m.title,
             chapter_start: m.settings.chapter_start,
+            subtitle: m.settings.subtitle,
+            author: m.settings.author,
+            front: m.settings.front,
+            cover: m.settings.cover,
+            daily_goal: m.settings.daily_goal,
+            target: m.settings.target,
+            deadline: m.settings.deadline,
         })
     }
 
@@ -214,6 +267,62 @@ impl Book {
             m.title = title;
             Ok(())
         })
+    }
+
+    /// The title page and front matter used by print and export.
+    pub fn set_front(&self, subtitle: &str, author: &str, front: &str, cover: &str) -> Result<()> {
+        if !cover.is_empty() && !images::is_name(cover) {
+            return Err(Error::Invalid("that is not an image name".into()));
+        }
+        let (subtitle, author, front) = (subtitle.trim(), author.trim(), front.trim());
+        if subtitle.chars().count() > LONGEST_NAME || author.chars().count() > LONGEST_NAME {
+            return Err(Error::Invalid(format!("the subtitle and author can have at most {LONGEST_NAME} characters")));
+        }
+        if front.chars().count() > LONGEST_FRONT {
+            return Err(Error::Invalid(format!("the front matter can have at most {LONGEST_FRONT} characters")));
+        }
+        self.update(|m| {
+            m.settings.subtitle = subtitle.replace(['\n', '\r'], " ");
+            m.settings.author = author.replace(['\n', '\r'], " ");
+            m.settings.front = front.to_string();
+            m.settings.cover = cover.to_string();
+            Ok(())
+        })
+    }
+
+    /// Writing goals: words a day, words in the finished book, and a deadline.
+    pub fn set_goals(&self, daily: u32, target: u32, deadline: &str) -> Result<()> {
+        let deadline = deadline.trim();
+        if !deadline.is_empty() {
+            progress::date(deadline)?;
+        }
+        if daily > 1_000_000 || target > 100_000_000 {
+            return Err(Error::Invalid("that goal is too large".into()));
+        }
+        self.update(|m| {
+            m.settings.daily_goal = daily;
+            m.settings.target = target;
+            m.settings.deadline = deadline.to_string();
+            Ok(())
+        })
+    }
+
+    /// Notes the book's word count for `today` (written 2026-12-31 on the writer's clock)
+    /// and says how the goals stand.
+    pub fn record_progress(&self, today: &str, total: usize) -> Result<Summary> {
+        let today = progress::date(today)?;
+        let path = inside(&self.root, "", PROGRESS)?;
+        // Counts are only statistics: a missing or damaged file starts again.
+        let mut log: Progress = fs::read_to_string(&path)
+            .ok()
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+        log.record(today, total)?;
+        let json = serde_json::to_vec(&log).map_err(|e| Error::Invalid(e.to_string()))?;
+        write_atomic(&path, &json)?;
+        let s = self.load()?.settings;
+        let deadline = (!s.deadline.is_empty()).then(|| progress::date(&s.deadline)).transpose()?;
+        Ok(log.summary(today, s.daily_goal as usize, total, s.target as usize, deadline))
     }
 
     pub fn set_chapter_start(&self, start: u32) -> Result<()> {
@@ -244,6 +353,8 @@ impl Book {
                     number,
                     words: text.as_deref().map_or(0, count_words),
                     missing: text.is_none(),
+                    status: c.status,
+                    synopsis: c.synopsis,
                 })
             })
             .collect()
@@ -257,7 +368,7 @@ impl Book {
         let id = Uuid::new_v4().simple().to_string();
         // File first: an unlisted file is harmless, a listed but absent one is not.
         write_atomic(&self.file(CHAPTERS, &id)?, b"")?;
-        m.chapters.insert(at, Entry { id: id.clone(), title });
+        m.chapters.insert(at, Entry { id: id.clone(), title, ..Entry::default() });
         self.store(&m)?;
         Ok(id)
     }
@@ -279,7 +390,7 @@ impl Book {
                 let path = self.file(CHAPTERS, &id)?;
                 write_atomic(&path, chapter.text.as_bytes())?;
                 written.push(path);
-                m.chapters.push(Entry { id, title: clean_title(&chapter.title)? });
+                m.chapters.push(Entry { id, title: clean_title(&chapter.title)?, ..Entry::default() });
             }
             self.store(&m)
         })();
@@ -432,6 +543,16 @@ impl Book {
     pub fn to_markdown(&self) -> Result<String> {
         let m = self.load()?;
         let mut out = format!("# {}\n", m.title);
+        let s = &m.settings;
+        if !s.subtitle.is_empty() {
+            out.push_str(&format!("\n*{}*\n", s.subtitle));
+        }
+        if !s.author.is_empty() {
+            out.push_str(&format!("\nby {}\n", s.author));
+        }
+        if !s.front.is_empty() {
+            out.push_str(&format!("\n{}\n", s.front));
+        }
         for (c, number) in m.chapters.iter().zip(m.settings.chapter_start..) {
             let text = self.current(&c.id).map_err(|e| match e {
                 Error::NotFound(_) => {
@@ -543,6 +664,23 @@ impl Book {
         History::open(&inside(&self.root, APP, "history.db")?)
     }
 
+    /// Sets a chapter's status (one of `STATUSES`, or empty) and its synopsis.
+    pub fn set_details(&self, id: &str, status: &str, synopsis: &str) -> Result<()> {
+        if !status.is_empty() && !STATUSES.contains(&status) {
+            return Err(Error::Invalid(format!("{status} is not a status")));
+        }
+        let synopsis = synopsis.trim();
+        if synopsis.chars().count() > LONGEST_SYNOPSIS {
+            return Err(Error::Invalid(format!("a synopsis can have at most {LONGEST_SYNOPSIS} characters")));
+        }
+        self.update(|m| {
+            let at = position(&m.chapters, id)?;
+            m.chapters[at].status = status.to_string();
+            m.chapters[at].synopsis = synopsis.to_string();
+            Ok(())
+        })
+    }
+
     pub fn rename_chapter(&self, id: &str, title: &str) -> Result<()> {
         let title = clean_title(title)?;
         self.update(|m| {
@@ -572,6 +710,8 @@ impl Book {
             id: entry.id,
             title: entry.title,
             trashed_at: now(),
+            status: entry.status,
+            synopsis: entry.synopsis,
         });
         self.relocate(id, CHAPTERS, TRASH, &m)
     }
@@ -596,6 +736,8 @@ impl Book {
         m.chapters.push(Entry {
             id: t.id,
             title: t.title,
+            status: t.status,
+            synopsis: t.synopsis,
         });
         self.relocate(id, TRASH, CHAPTERS, &m)
     }

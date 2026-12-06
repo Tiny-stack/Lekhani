@@ -174,3 +174,31 @@ generated 150,000-word book.
 ## Find and replace
 
 **Replace** in the sidebar (or Ctrl+H) finds text in every chapter and note and lists each with its count and the first match. Untick any you want to leave alone, then press the Replace button. It is plain text, not a pattern, and ignores case unless you tick Match case. Image links are never changed. Each changed chapter's old text is kept in its version history, so you can restore it there.
+
+## Spell check
+
+Misspelled words are underlined while you write, using your system's dictionaries and language. Right-click a word for suggestions. Switch it off with **Check spelling** in the Aa menu. On Linux the dictionaries come from Enchant, so install one for your language (for example `hunspell-en_us`); without one nothing is underlined.
+
+## Printing part of the book
+
+**Print / PDF** asks which chapters to include. Leave it as `all`, or write a range by the chapter numbers in the sidebar: `1-4`, `2-6`, `7-` (from 7 to the end), or several at once such as `1-3, 5, 8-10`.
+
+## Status and synopsis
+
+In the ⋯ menu above the text, **Status and synopsis…** sets a chapter's status (idea, draft, revising or final) and a short synopsis. The status shows as a coloured dot beside the chapter number in the sidebar. Hover over a chapter to read its synopsis. Both are kept in `book.json`, not in the chapter file.
+
+## Title page and contents
+
+**⋯ → Title page…** (in the sidebar) sets a subtitle, an author, an optional cover image (**Choose cover…**) and front matter, such as a dedication or a copyright line, written in Markdown. When you **Print / PDF**, a "Front pages" choice adds the cover, a title page and a contents list before the chapters. The contents list has no page numbers. The same details start the exported Markdown file.
+
+## Writing goals
+
+**⋯ → Writing goals…** sets the words you want to write each day, the length of the finished book, and a deadline (written `2026-12-31`). Leave a box empty for no goal. The sidebar then shows today's progress, how many days in a row you met the daily goal, and, with a target and a deadline, the words a day you still need. "Today" counts words added since the book was first opened that day, so deleting text lowers it. A day still in progress does not break your streak. The daily counts are kept in `progress.json` in the book folder.
+
+## Comparing versions
+
+In **History**, choose a version and press **Compare**. It appears on the left and the current text on the right, with changed words marked (removed ones struck through, added ones highlighted). Long unchanged stretches are folded into "N unchanged lines". Use **Compare with** to set the right side to another version instead.
+
+## Typewriter scrolling
+
+Tick **Typewriter scrolling** in the Aa menu to keep the line you are writing in the middle of the screen while you type or move with the arrow keys. Clicking with the mouse does not move the text. It is off by default and remembered on this computer.

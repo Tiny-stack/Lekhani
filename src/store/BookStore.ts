@@ -2,7 +2,37 @@ export interface BookInfo {
   path: string;
   title: string;
   chapterStart: 0 | 1;
+  subtitle: string;
+  author: string;
+  /** Markdown for the page after the title page. */
+  front: string;
+  /** A file in the book's images, printed as the first page. Empty for none. */
+  cover: string;
+  /** Words to write a day; 0 for no goal. */
+  dailyGoal: number;
+  /** Words in the finished book; 0 for none. */
+  target: number;
+  /** The day to finish by, as 2026-12-31; empty for none. */
+  deadline: string;
 }
+
+export interface Progress {
+  /** Words added today. */
+  today: number;
+  streak: number;
+  remaining: number;
+  daysLeft: number | null;
+  perDay: number | null;
+}
+
+export const STATUSES = [
+  { value: "", label: "No status" },
+  { value: "idea", label: "Idea" },
+  { value: "draft", label: "Draft" },
+  { value: "revising", label: "Revising" },
+  { value: "final", label: "Final" },
+] as const;
+export type Status = (typeof STATUSES)[number]["value"];
 
 export interface ChapterMeta {
   id: string;
@@ -10,6 +40,8 @@ export interface ChapterMeta {
   number: number;
   words: number;
   missing: boolean;
+  status: Status;
+  synopsis: string;
 }
 
 export interface TrashedMeta {
@@ -76,6 +108,10 @@ export interface BookStore {
   openBook(path: string): Promise<BookInfo>;
   bookInfo(): Promise<BookInfo>;
   renameBook(title: string): Promise<void>;
+  setGoals(daily: number, target: number, deadline: string): Promise<void>;
+  /** Notes today's word count; `today` is the local date as 2026-12-31. */
+  recordProgress(today: string, total: number): Promise<Progress>;
+  setFront(subtitle: string, author: string, front: string, cover: string): Promise<void>;
   setChapterStart(start: 0 | 1): Promise<void>;
 
   /** Asks for files and adds each as a chapter at the end. Resolves to the new ids; none if cancelled. */
@@ -87,6 +123,7 @@ export interface BookStore {
   /** Rejects with kind "conflict". */
   saveChapter(id: string, text: string, revision: string): Promise<Saved>;
   renameChapter(id: string, title: string): Promise<void>;
+  setChapterDetails(id: string, status: Status, synopsis: string): Promise<void>;
   moveChapter(id: string, afterId: string | null): Promise<void>; // null = first
 
   trashChapter(id: string): Promise<void>;

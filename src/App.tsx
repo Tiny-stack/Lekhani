@@ -6,6 +6,7 @@ import { Dialog } from "./components/Dialog";
 import { Editor, type EditorHandle } from "./components/Editor";
 import { History } from "./components/History";
 import { closeMenu, Menu } from "./components/Menu";
+import { SidebarResizer } from "./components/SidebarResizer";
 import { PrintBook } from "./components/PrintBook";
 import { Sidebar } from "./components/Sidebar";
 import { Preview, type PreviewHandle } from "./preview/Preview";
@@ -146,6 +147,7 @@ export default function App() {
   return (
     <div className={`app${sidebar && !focus ? "" : " alone"}`}>
       {sidebar && !focus && <Sidebar currentId={session.id} liveWords={words} />}
+      {sidebar && !focus && <SidebarResizer />}
       <main className="work">
         {focus ? (
           <div className="focus-bar">
@@ -190,6 +192,7 @@ export default function App() {
                     {/* A new menu for each chapter, so it never stays open over another. */}
                     <Menu key={chapter.id} label="⋯" title="More chapter actions" className="actions-menu">
                       <button onClick={(e) => { closeMenu(e); void app.renameChapter(chapter); }}>Rename…</button>
+                      <button onClick={(e) => { closeMenu(e); void app.editDetails(chapter); }}>Status and synopsis…</button>
                       <button disabled={index === 0} onClick={() => app.moveChapter(chapter.id, index - 1)}>↑ Move up</button>
                       <button disabled={index === chapters.length - 1} onClick={() => app.moveChapter(chapter.id, index + 1)}>↓ Move down</button>
                       <button className="danger" onClick={(e) => { closeMenu(e); void app.trashChapter(chapter.id); }}>Remove to trash</button>

@@ -5,6 +5,9 @@ export const tauriBookStore: BookStore = {
   createBook: (path, title) => invoke("create_book", { path, title }),
   openBook: (path) => invoke("open_book", { path }),
   bookInfo: () => invoke("book_info"),
+  setGoals: (daily, target, deadline) => invoke("set_goals", { daily, target, deadline }),
+  recordProgress: (today, total) => invoke("record_progress", { today, total }),
+  setFront: (subtitle, author, front, cover) => invoke("set_front", { subtitle, author, front, cover }),
   renameBook: (title) => invoke("rename_book", { title }),
   setChapterStart: (start) => invoke("set_chapter_start", { start }),
   importChapters: () => invoke("import_chapters"),
@@ -23,6 +26,7 @@ export const tauriBookStore: BookStore = {
   saveVersion: (id, outside) => invoke("save_version", { id, outside }),
   restoreVersion: (id, version) => invoke("restore_version", { id, version }),
   search: (query) => invoke("search", { query }),
+  setChapterDetails: (id, status, synopsis) => invoke("set_chapter_details", { id, status, synopsis }),
   findAll: (find, matchCase) => invoke("find_all", { find, matchCase }),
   replaceAll: (find, replacement, matchCase, ids) =>
     invoke("replace_all", { find, with: replacement, matchCase, ids }),

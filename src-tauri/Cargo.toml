@@ -28,3 +28,6 @@ lto = true
 codegen-units = 1
 opt-level = "s"
 strip = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "3"

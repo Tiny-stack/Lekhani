@@ -25,9 +25,10 @@ function Row({ chapter, words, current }: { chapter: ChapterMeta; words: number;
       >
         ⠿
       </button>
-      <button className="chapter" aria-current={current} onClick={() => app.selectChapter(chapter.id)}>
+      <button className="chapter" title={chapter.synopsis || undefined} aria-current={current} onClick={() => app.selectChapter(chapter.id)}>
         <span className="number">{chapter.number}</span>
         <span className="title">{chapter.title}</span>
+        {chapter.status && <span className={`dot ${chapter.status}`} role="img" aria-label={chapter.status} title={chapter.status} />}
         <span className="count">{chapter.missing ? "missing" : words.toLocaleString()}</span>
       </button>
     </li>
@@ -35,7 +36,7 @@ function Row({ chapter, words, current }: { chapter: ChapterMeta; words: number;
 }
 
 export function Sidebar({ currentId, liveWords }: { currentId: string | null; liveWords: number }) {
-  const { book, chapters, trash, search, replacing, lastBackup } = app.useApp();
+  const { book, chapters, trash, search, replacing, lastBackup, progress } = app.useApp();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -43,6 +44,9 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
   if (!book) return null;
   const words = (c: ChapterMeta) => (c.id === currentId ? liveWords : c.words);
   const total = chapters.reduce((sum, c) => sum + words(c), 0);
+  const saved = chapters.reduce((sum, c) => sum + c.words, 0);
+  // What was written today, as recorded, plus what has been typed since.
+  const today = Math.max(0, (progress?.today ?? 0) + total - saved);
 
   return (
     <aside className="sidebar">
@@ -54,6 +58,8 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
         <button aria-pressed={!!search} onClick={() => app.toggleSearch()} title="Search the book (Ctrl+Shift+F)">Search</button>
         <button aria-pressed={replacing} onClick={() => app.toggleReplace()} title="Find and replace in the book">Replace</button>
         <Menu label="⋯" title="Import, open or create a book" className="actions-menu">
+          <button onClick={(e) => { closeMenu(e); void app.editGoals(); }}>Writing goals…</button>
+          <button onClick={(e) => { closeMenu(e); void app.editFront(); }}>Title page…</button>
           <button onClick={(e) => { closeMenu(e); void app.importChapters(); }}>Import chapters…</button>
           <button onClick={(e) => { closeMenu(e); void app.openBook(); }}>Open book…</button>
           <button onClick={(e) => { closeMenu(e); void app.newBook(); }}>New book…</button>
@@ -105,6 +111,35 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
       </div>
 
       <footer>
+        {progress && (book.dailyGoal > 0 || book.target > 0 || progress.streak > 0) && (
+          <div className="goals" role="group" aria-label="Writing goals">
+            {book.dailyGoal > 0 && (
+              <>
+                <span>
+                  Today {today.toLocaleString()} of {book.dailyGoal.toLocaleString()} words{today >= book.dailyGoal ? " ✓" : ""}
+                </span>
+                <progress max={book.dailyGoal} value={Math.min(today, book.dailyGoal)} aria-label="Today's goal" />
+              </>
+            )}
+            {progress.streak > 0 && <span>{progress.streak} day{progress.streak === 1 ? "" : "s"} in a row</span>}
+            {book.target > 0 && (
+              <>
+                <span>
+                  Book {total.toLocaleString()} of {book.target.toLocaleString()} words
+                  {total >= book.target ? " ✓" : ""}
+                </span>
+                <progress max={book.target} value={Math.min(total, book.target)} aria-label="Book goal" />
+              </>
+            )}
+            {book.deadline && progress.daysLeft !== null && (
+              <span>
+                {progress.daysLeft >= 1
+                  ? `${progress.daysLeft} day${progress.daysLeft === 1 ? "" : "s"} left${progress.perDay ? ` · ${progress.perDay.toLocaleString()} words a day` : ""}`
+                  : "Deadline passed"}
+              </span>
+            )}
+          </div>
+        )}
         <span>
           {chapters.length} {chapters.length === 1 ? "chapter" : "chapters"} · {total.toLocaleString()} words
         </span>

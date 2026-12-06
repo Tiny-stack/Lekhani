@@ -28,7 +28,26 @@ function Open({ prompt }: { prompt: Prompt }) {
       >
         <h2>{prompt.title}</h2>
         {prompt.message && <p>{prompt.message}</p>}
-        {fields.map((f, i) => (
+        {prompt.image && <img className="dialog-image" src={prompt.image.src} alt={prompt.image.alt} />}
+        {fields.map((f, i) =>
+          f.options ? (
+            <label key={f.label} className="field">
+              {f.label}
+              <select value={inputs[i]} onChange={(e) => setInputs(inputs.with(i, e.target.value))}>
+                {f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            </label>
+          ) : f.long ? (
+            <textarea
+              key={f.label}
+              aria-label={f.label}
+              placeholder={`${f.label} (optional)`}
+              rows={5}
+              maxLength={f.maxLength ?? 2000}
+              value={inputs[i]}
+              onChange={(e) => setInputs(inputs.with(i, e.target.value))}
+            />
+          ) : (
           <input
             key={f.label}
             aria-label={f.label}
@@ -37,16 +56,17 @@ function Open({ prompt }: { prompt: Prompt }) {
             autoFocus={i === 0}
             onChange={(e) => setInputs(inputs.with(i, e.target.value))}
           />
-        ))}
+          ),
+        )}
         <div className="buttons">
           <button type="button" autoFocus={!asksText} onClick={() => prompt.resolve(null)}>Cancel</button>
           {prompt.choices.map((c) => (
             <button
               key={c.value}
-              type={asksText ? "submit" : "button"}
+              type={asksText && c === prompt.choices[0] ? "submit" : "button"}
               className={c.danger ? "danger" : "primary"}
-              disabled={asksText && !complete}
-              onClick={asksText ? undefined : () => prompt.resolve({ choice: c.value, inputs })}
+              disabled={asksText && c === prompt.choices[0] && !complete}
+              onClick={asksText && c === prompt.choices[0] ? undefined : () => prompt.resolve({ choice: c.value, inputs })}
             >
               {c.label}
             </button>

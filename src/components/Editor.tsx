@@ -2,6 +2,7 @@ import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth
 import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { EditorState } from "@codemirror/state";
+import { useView } from "../view";
 import { drawSelection, EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
@@ -39,6 +40,16 @@ const highlight = HighlightStyle.define([
 ]);
 
 /** The source line at `height` in the document, counted from 0, with a fraction. */
+/** Scrolls so the caret's line is in the middle of the editor. */
+function centreCaret(view: EditorView) {
+  const caret = view.coordsAtPos(view.state.selection.main.head);
+  if (!caret) return;
+  const scroller = view.scrollDOM;
+  const box = scroller.getBoundingClientRect();
+  const change = (caret.top + caret.bottom) / 2 - (box.top + scroller.clientHeight / 2);
+  if (Math.abs(change) > 2) scroller.scrollTop += change;
+}
+
 function lineAt(view: EditorView, height: number) {
   const block = view.lineBlockAtHeight(height);
   const part = Math.min(Math.max((height - block.top) / block.height, 0), 1);
@@ -58,6 +69,12 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
     return () => view.current!.destroy();
   }, []);
 
+  // The setting can change while a chapter is open.
+  const spell = useView((v) => v.spell);
+  useEffect(() => {
+    if (view.current) view.current.contentDOM.spellcheck = spell;
+  }, [spell]);
+
   useEffect(() => {
     const editor = view.current!;
     const { text } = latest.current;
@@ -73,9 +90,14 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
           markdown(),
           syntaxHighlighting(highlight),
           EditorView.lineWrapping,
-          EditorView.contentAttributes.of({ "aria-label": "Chapter text", spellcheck: "true" }),
+          EditorView.contentAttributes.of({ "aria-label": "Chapter text" }),
           placeholder("Start writing…"),
           EditorView.updateListener.of((update) => {
+            // Typing, or moving with the keys (not a mouse click, which would make the text jump).
+            const moved = update.transactions.some((t) => t.isUserEvent("select") && !t.isUserEvent("select.pointer"));
+            if (useView.getState().typewriter && update.view.hasFocus && (update.docChanged || moved)) {
+              requestAnimationFrame(() => centreCaret(update.view));
+            }
             if (!update.docChanged) {
               if (update.selectionSet) latest.current.onCursor();
               return;
@@ -87,6 +109,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
         ],
       }),
     );
+    editor.contentDOM.spellcheck = useView.getState().spell;
     editor.scrollDOM.scrollTop = 0;
     if (editor.dom.offsetParent) editor.focus();
     latest.current.onHistory(false, false);
