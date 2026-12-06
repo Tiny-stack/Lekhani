@@ -14,6 +14,8 @@ use crate::error::{Error, Result};
 use crate::files::{inside, revision, write_atomic};
 use crate::history::{History, Source, Version};
 use crate::images;
+use crate::import;
+use crate::replace::{self, Found};
 use crate::search::{self, Document, SearchHit};
 
 const MANIFEST: &str = "book.json";
@@ -260,6 +262,38 @@ impl Book {
         Ok(id)
     }
 
+    /// Adds a chapter for each file at the end of the book, in natural file-name
+    /// order. Every file is read first, so a bad one adds nothing.
+    pub fn import_chapters(&self, files: &[PathBuf]) -> Result<Vec<String>> {
+        let mut files = files.to_vec();
+        files.sort_by(|a, b| import::natural(&a.to_string_lossy(), &b.to_string_lossy()));
+        let read = files
+            .iter()
+            .map(|f| import::read(f))
+            .collect::<Result<Vec<_>>>()?;
+        let mut m = self.load()?;
+        let mut written: Vec<PathBuf> = Vec::new();
+        let done = (|| {
+            for chapter in read {
+                let id = Uuid::new_v4().simple().to_string();
+                let path = self.file(CHAPTERS, &id)?;
+                write_atomic(&path, chapter.text.as_bytes())?;
+                written.push(path);
+                m.chapters.push(Entry { id, title: clean_title(&chapter.title)? });
+            }
+            self.store(&m)
+        })();
+        if let Err(e) = done {
+            // Unlisted files are harmless, but there is no reason to keep them.
+            written.iter().for_each(|p| drop(fs::remove_file(p)));
+            return Err(e);
+        }
+        Ok(m.chapters[m.chapters.len() - written.len()..]
+            .iter()
+            .map(|c| c.id.clone())
+            .collect())
+    }
+
     /// Reads a chapter or a note.
     pub fn read_chapter(&self, id: &str) -> Result<ChapterText> {
         let text = self.current(id)?;
@@ -328,6 +362,53 @@ impl Book {
         let text = history.text(id, version)?;
         history.record(id, &current, Source::BeforeRestore, now())?;
         write_atomic(&self.path_of(id)?, text.as_bytes())
+    }
+
+    /// Every chapter and note that contains `find`, with how many times.
+    pub fn find_all(&self, find: &str, match_case: bool) -> Result<Vec<Found>> {
+        replace::check(find)?;
+        let mut out = Vec::new();
+        for (id, title) in self.documents()? {
+            let text = match self.current(&id) {
+                Ok(text) => text,
+                Err(Error::NotFound(_)) => continue,
+                Err(e) => return Err(e),
+            };
+            let matches = replace::find(&text, find, match_case);
+            if let Some(&first) = matches.first() {
+                out.push(Found { id, title, count: matches.len(), sample: replace::sample(&text, first) });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Replaces in the listed documents only. Each is kept in its history first,
+    /// so the change can be undone there. Returns how many replacements were made.
+    pub fn replace_all(&self, find: &str, with: &str, match_case: bool, ids: &[String]) -> Result<usize> {
+        replace::check(find)?;
+        let known: HashSet<String> = self.documents()?.into_iter().map(|(id, _)| id).collect();
+        if let Some(bad) = ids.iter().find(|id| !known.contains(*id)) {
+            return Err(Error::NotFound(format!("there is no chapter {bad}")));
+        }
+        let history = self.history()?;
+        let mut total = 0;
+        for id in ids {
+            let current = self.current(id)?;
+            let (text, count) = replace::replace(&current, find, with, match_case);
+            if count == 0 {
+                continue;
+            }
+            history.record(id, &current, Source::BeforeReplace, now())?;
+            write_atomic(&self.path_of(id)?, text.as_bytes())?;
+            total += count;
+        }
+        Ok(total)
+    }
+
+    /// Chapters (not the trash) and notes, as (id, title).
+    fn documents(&self) -> Result<Vec<(String, String)>> {
+        let listed = self.load()?.chapters.into_iter().map(|c| (c.id, c.title));
+        Ok(listed.chain(NOTE_NAMES.map(|(id, title)| (id.to_string(), title.to_string()))).collect())
     }
 
     /// Searches chapters (not the trash) and notes.

@@ -76,7 +76,7 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | R1 | Search across the whole book | M |
 | R2 | Version history per chapter, with restore | M |
 | R3 | Side-by-side comparison of versions | S |
-| R4 | Find and replace across the book, with preview | S |
+| R4 | Find and replace across the book: plain text, optional match case, a preview of each chapter with its count and first match, untick chapters to leave out; the old text of each changed chapter goes to its history; image links are never changed | S |
 | R5 | Comments and annotations | L |
 
 ### Notes and planning
@@ -97,7 +97,7 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | E3 | Export EPUB and DOCX | S |
 | E4 | Title page, front matter and table of contents | S |
 | E5 | Automatic local backups | M |
-| E6 | Import existing Markdown files as chapters | S |
+| E6 | Import existing Markdown files as chapters: several at once, in natural file-name order; a first `# Heading` becomes the chapter title; all or nothing | S |
 | E7 | Sync between devices | L |
 | E8 | Optional encryption | L |
 

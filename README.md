@@ -101,6 +101,15 @@ To make a release:
 
 The installers are not signed, so Windows and macOS will warn people who open them.
 
+## Importing chapters
+
+In the sidebar's ⋯ menu, choose **Import chapters…** and pick one or more `.md`,
+`.markdown` or `.txt` files (UTF-8, up to 5 MB each). Each becomes a chapter at the
+end of the book, in file-name order with numbers by value (`ch2` before `ch10`). A
+first line such as `# The Start` becomes the chapter's title; otherwise the file
+name is used. If any file cannot be read, nothing is imported. Images the files
+refer to are not copied; add them with the image button.
+
 ## Split view
 
 The preview follows the editor as you write and scroll. You can also scroll the
@@ -127,6 +136,7 @@ folder beside the exported file.
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+1, Ctrl+2, Ctrl+3 | Read, Write, Split |
 | Ctrl+Shift+F | Search the book |
+| Ctrl+H | Find and replace in the book |
 | Ctrl+\ | Show or hide the sidebar |
 | F9, then Esc | Enter and leave Focus mode |
 | Ctrl and +, −, 0 | Zoom in, zoom out, reset |
@@ -160,3 +170,7 @@ generated 150,000-word book.
 | Search across the book (core only, repetitive test text) | | about 0.25 s |
 | Typing lag in a 10,000-word chapter | none visible | not measured |
 | Windows and macOS | | not built or measured |
+
+## Find and replace
+
+**Replace** in the sidebar (or Ctrl+H) finds text in every chapter and note and lists each with its count and the first match. Untick any you want to leave alone, then press the Replace button. It is plain text, not a pattern, and ignores case unless you tick Match case. Image links are never changed. Each changed chapter's old text is kept in its version history, so you can restore it there.

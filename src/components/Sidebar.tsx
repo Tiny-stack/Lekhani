@@ -1,10 +1,11 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import * as app from "../app";
+import * as app from "../bookApp";
 import { NOTES, type ChapterMeta } from "../store/BookStore";
 import { closeMenu, Menu } from "./Menu";
 import { Search } from "./Search";
+import { Replace } from "./Replace";
 
 function Row({ chapter, words, current }: { chapter: ChapterMeta; words: number; current: boolean }) {
   const sortable = useSortable({ id: chapter.id });
@@ -34,7 +35,7 @@ function Row({ chapter, words, current }: { chapter: ChapterMeta; words: number;
 }
 
 export function Sidebar({ currentId, liveWords }: { currentId: string | null; liveWords: number }) {
-  const { book, chapters, trash, search, lastBackup } = app.useApp();
+  const { book, chapters, trash, search, replacing, lastBackup } = app.useApp();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -51,14 +52,17 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
       <div className="sidebar-buttons">
         <button className="primary" onClick={() => app.addChapter()}>+ New chapter</button>
         <button aria-pressed={!!search} onClick={() => app.toggleSearch()} title="Search the book (Ctrl+Shift+F)">Search</button>
-        <Menu label="⋯" title="Open or create a book" className="actions-menu">
+        <button aria-pressed={replacing} onClick={() => app.toggleReplace()} title="Find and replace in the book">Replace</button>
+        <Menu label="⋯" title="Import, open or create a book" className="actions-menu">
+          <button onClick={(e) => { closeMenu(e); void app.importChapters(); }}>Import chapters…</button>
           <button onClick={(e) => { closeMenu(e); void app.openBook(); }}>Open book…</button>
           <button onClick={(e) => { closeMenu(e); void app.newBook(); }}>New book…</button>
         </Menu>
       </div>
 
       {search && <Search />}
-      <div className="scroll" hidden={!!search}>
+      {replacing && <Replace />}
+      <div className="scroll" hidden={!!search || replacing}>
         <DndContext
           sensors={sensors}
           collisionDetection={closestCenter}

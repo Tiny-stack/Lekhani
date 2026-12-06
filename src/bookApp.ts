@@ -5,7 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { describe, imageMarkdown } from "./preview/images";
 import { ChapterSession, errorMessage } from "./session/ChapterSession";
-import type { BookInfo, ChapterMeta, SearchHit, TrashedMeta, Version } from "./store/BookStore";
+import type { BookInfo, ChapterMeta, Found, SearchHit, TrashedMeta, Version } from "./store/BookStore";
 import { tauriBookStore as store } from "./store/tauriBookStore";
 
 export const session = new ChapterSession(store);
@@ -34,6 +34,8 @@ interface AppState {
   prompt: Prompt | null;
   /** null while the search panel is closed. */
   search: { query: string; hits: SearchHit[] | null } | null;
+  /** Whether the find and replace panel is open. */
+  replacing: boolean;
   /** Text to select once its chapter is on screen. */
   find: { text: string } | null;
   history: { id: string; versions: Version[]; chosen: { version: Version; text: string } | null } | null;
@@ -56,6 +58,7 @@ export const useApp = create<AppState>(() => ({
   notice: null,
   prompt: null,
   search: null,
+  replacing: false,
   find: null,
   history: null,
   info: null,
@@ -137,7 +140,7 @@ async function switchBook(load: () => Promise<BookInfo>) {
   const previous = session.state.id;
   session.close();
   await runBackup();
-  set({ search: null, find: null, history: null, printing: null, lastBackup: null, backupError: null });
+  set({ search: null, replacing: false, find: null, history: null, printing: null, lastBackup: null, backupError: null });
   try {
     const book = await load();
     localStorage.setItem(LAST_BOOK, book.path);
@@ -199,6 +202,15 @@ export const addChapter = (afterId?: string) =>
     const id = await store.createChapter(title, after);
     await refresh();
     await show(id);
+  });
+
+export const importChapters = () =>
+  action(async () => {
+    const ids = await store.importChapters();
+    if (!ids.length) return;
+    await refresh();
+    await show(ids[0]);
+    set({ info: `Imported ${ids.length} chapter${ids.length === 1 ? "" : "s"}.` });
   });
 
 export const renameChapter = (chapter: ChapterMeta) =>
@@ -286,7 +298,36 @@ export function setAutosave(on: boolean) {
   set({ autosave: on });
 }
 
-export const toggleSearch = (open = !get().search) => set({ search: open ? { query: "", hits: null } : null });
+export const toggleSearch = (open = !get().search) =>
+  set({ search: open ? { query: "", hits: null } : null, replacing: open ? false : get().replacing });
+
+export const toggleReplace = (open = !get().replacing) =>
+  set({ replacing: open, search: open ? null : get().search });
+
+/** Find and replace read the files, so pending text is written first. */
+async function settled() {
+  if (!session.dirty) return true;
+  return session.save();
+}
+
+export const findAll = async (find: string, matchCase: boolean): Promise<Found[] | null> => {
+  try {
+    if (!(await settled())) return null;
+    return await store.findAll(find, matchCase);
+  } catch (e) {
+    set({ notice: errorMessage(e) });
+    return null;
+  }
+};
+
+export const replaceAll = (find: string, replacement: string, matchCase: boolean, ids: string[]) =>
+  action(async () => {
+    if (!(await settled())) return;
+    const count = await store.replaceAll(find, replacement, matchCase, ids);
+    await session.reload(); // the open chapter may have changed
+    await refresh();
+    set({ info: `Replaced ${count} time${count === 1 ? "" : "s"}. The old text is in each chapter's history.` });
+  });
 
 export const setQuery = (query: string) => {
   set({ search: { query, hits: null } });

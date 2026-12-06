@@ -5,6 +5,8 @@ mod error;
 mod files;
 mod history;
 mod images;
+mod import;
+mod replace;
 mod search;
 
 pub fn run() {
@@ -39,9 +41,12 @@ pub fn run() {
             commands::save_version,
             commands::restore_version,
             commands::search,
+            commands::find_all,
+            commands::replace_all,
             commands::export_markdown,
             commands::print_page,
             commands::back_up,
+            commands::import_chapters,
             commands::choose_image,
             commands::add_image,
         ])

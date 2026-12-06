@@ -7,6 +7,7 @@ export const tauriBookStore: BookStore = {
   bookInfo: () => invoke("book_info"),
   renameBook: (title) => invoke("rename_book", { title }),
   setChapterStart: (start) => invoke("set_chapter_start", { start }),
+  importChapters: () => invoke("import_chapters"),
   listChapters: () => invoke("list_chapters"),
   createChapter: (title, afterId) => invoke("create_chapter", { title, afterId }),
   readChapter: (id) => invoke("read_chapter", { id }),
@@ -22,6 +23,9 @@ export const tauriBookStore: BookStore = {
   saveVersion: (id, outside) => invoke("save_version", { id, outside }),
   restoreVersion: (id, version) => invoke("restore_version", { id, version }),
   search: (query) => invoke("search", { query }),
+  findAll: (find, matchCase) => invoke("find_all", { find, matchCase }),
+  replaceAll: (find, replacement, matchCase, ids) =>
+    invoke("replace_all", { find, with: replacement, matchCase, ids }),
   chooseImage: () => invoke("choose_image"),
   addImage: () => invoke("add_image"),
   // The query only keeps books with same-named images apart in the webview's cache.

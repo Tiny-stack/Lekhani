@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import * as app from "../app";
+import * as app from "../bookApp";
 import type { Version } from "../store/BookStore";
 
 const SOURCES: Record<Version["source"], string> = {

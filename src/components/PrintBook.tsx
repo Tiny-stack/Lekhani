@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { imageUrl, useApp } from "../app";
+import { imageUrl, useApp } from "../bookApp";
 import { renderMarkdown } from "../preview/render";
 
 /** The whole book, hidden on screen and shown only on paper. */

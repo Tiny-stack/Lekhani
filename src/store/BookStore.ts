@@ -39,6 +39,14 @@ export interface Version {
   words: number;
 }
 
+export interface Found {
+  id: string;
+  title: string;
+  count: number;
+  /** The first match lies between \u0001 and \u0002. */
+  sample: string;
+}
+
 export interface SearchHit {
   id: string;
   title: string;
@@ -70,6 +78,8 @@ export interface BookStore {
   renameBook(title: string): Promise<void>;
   setChapterStart(start: 0 | 1): Promise<void>;
 
+  /** Asks for files and adds each as a chapter at the end. Resolves to the new ids; none if cancelled. */
+  importChapters(): Promise<string[]>;
   listChapters(): Promise<ChapterMeta[]>;
   /** afterId null = first. Resolves to the new chapter's id. */
   createChapter(title: string, afterId: string | null): Promise<string>;
@@ -91,6 +101,10 @@ export interface BookStore {
   restoreVersion(id: string, version: number): Promise<void>;
 
   search(query: string): Promise<SearchHit[]>;
+  /** Plain text, not a pattern. */
+  findAll(find: string, matchCase: boolean): Promise<Found[]>;
+  /** Only in the listed chapters and notes, whose old text goes to their history. Resolves to the number of replacements. */
+  replaceAll(find: string, replacement: string, matchCase: boolean, ids: string[]): Promise<number>;
 
   /** Asks for an image file. Resolves to its file name, or null if cancelled. */
   chooseImage(): Promise<string | null>;

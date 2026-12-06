@@ -323,3 +323,44 @@ fn images_are_not_words_and_travel_with_an_export() {
     assert!(book.export_markdown(&out.join("b.md")).is_err());
     assert!(!out.join("b.md").exists());
 }
+
+#[test]
+fn imports_files_as_chapters_or_nothing() {
+    let (dir, book) = new_book();
+    add(&book, &["Existing"]);
+    let src = dir.path().join("src");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("ch10.md"), "# Ten\n\nlast").unwrap();
+    fs::write(src.join("ch2.md"), "# Two\n\nsecond one").unwrap();
+    let files = [src.join("ch10.md"), src.join("ch2.md")];
+    let ids = book.import_chapters(&files).unwrap();
+    assert_eq!(titles(&book), ["Existing", "Two", "Ten"]);
+    assert_eq!(book.read_chapter(&ids[0]).unwrap().text, "second one");
+
+    fs::write(src.join("bad.md"), b"\xff").unwrap();
+    let before = fs::read_dir(book.root.join(CHAPTERS)).unwrap().count();
+    assert!(book.import_chapters(&[files[0].clone(), src.join("bad.md")]).is_err());
+    assert_eq!(titles(&book).len(), 3);
+    assert_eq!(fs::read_dir(book.root.join(CHAPTERS)).unwrap().count(), before);
+}
+
+#[test]
+fn replaces_only_in_the_chosen_documents_and_keeps_the_old_text() {
+    let (_dir, book) = new_book();
+    let ids = add(&book, &["One", "Two"]);
+    for id in &ids {
+        let saved = book.read_chapter(id).unwrap();
+        book.save_chapter(id, "Ann met ann. ![ann](images/ann.png)", &saved.revision).unwrap();
+    }
+    let found = book.find_all("ann", false).unwrap();
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].count, 2);
+    assert!(book.find_all("", false).is_err());
+
+    let done = book.replace_all("ann", "Anne", false, &ids[..1]).unwrap();
+    assert_eq!(done, 2);
+    assert_eq!(book.read_chapter(&ids[0]).unwrap().text, "Anne met Anne. ![ann](images/ann.png)");
+    assert_eq!(book.read_chapter(&ids[1]).unwrap().text, "Ann met ann. ![ann](images/ann.png)");
+    assert_eq!(book.list_versions(&ids[0]).unwrap().len(), 1);
+    assert!(book.replace_all("ann", "x", false, &["nope".to_string()]).is_err());
+}

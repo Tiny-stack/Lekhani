@@ -156,6 +156,22 @@ pub fn search(state: State<OpenBook>, query: String) -> Result<Vec<SearchHit>> {
     state.with(|b| b.search(&query))
 }
 
+#[tauri::command]
+pub fn find_all(state: State<OpenBook>, find: String, match_case: bool) -> Result<Vec<crate::replace::Found>> {
+    state.with(|b| b.find_all(&find, match_case))
+}
+
+#[tauri::command]
+pub fn replace_all(
+    state: State<OpenBook>,
+    find: String,
+    with: String,
+    match_case: bool,
+    ids: Vec<String>,
+) -> Result<usize> {
+    state.with(|b| b.replace_all(&find, &with, match_case, &ids))
+}
+
 /// The destination comes from a native dialog, never from the page.
 /// Resolves to `None` if the writer cancels.
 #[tauri::command]
@@ -182,6 +198,26 @@ pub async fn export_markdown(
         path: path.display().to_string(),
         missing,
     }))
+}
+
+/// Asks for Markdown or text files and adds each as a chapter. Resolves to the
+/// new chapters' ids, none if cancelled.
+#[tauri::command]
+pub async fn import_chapters(app: AppHandle, state: State<'_, OpenBook>) -> Result<Vec<String>> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Import chapters from Markdown files")
+        .add_filter("Markdown or text", &["md", "markdown", "txt"])
+        .blocking_pick_files();
+    let Some(picked) = picked else {
+        return Ok(Vec::new());
+    };
+    let files = picked
+        .into_iter()
+        .map(|f| f.into_path().map_err(|e| Error::Invalid(e.to_string())))
+        .collect::<Result<Vec<_>>>()?;
+    state.with(|b| b.import_chapters(&files))
 }
 
 /// Asks for an image file. Resolves to its file name, or `None` if cancelled.

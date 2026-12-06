@@ -193,6 +193,11 @@ fn spans(text: &str) -> Vec<(usize, usize, &str)> {
     found
 }
 
+/// Byte ranges of the image links in `text`.
+pub fn ranges(text: &str) -> Vec<(usize, usize)> {
+    spans(text).into_iter().map(|(a, b, _)| (a, b)).collect()
+}
+
 /// `text` with its images blanked out, so they are not counted as words.
 pub fn without_images(text: &str) -> String {
     let mut out = String::with_capacity(text.len());

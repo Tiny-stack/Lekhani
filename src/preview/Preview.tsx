@@ -1,5 +1,5 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, type MouseEvent } from "react";
-import { imageUrl } from "../app";
+import { imageUrl } from "../bookApp";
 import { renderMarkdown } from "./render";
 import { heightOf, pointsIn } from "./sync";
 

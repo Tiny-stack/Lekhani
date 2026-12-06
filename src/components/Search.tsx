@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import * as app from "../app";
+import * as app from "../bookApp";
 
 /** Text with the parts between U+0001 and U+0002 marked. */
 function Snippet({ text }: { text: string }) {

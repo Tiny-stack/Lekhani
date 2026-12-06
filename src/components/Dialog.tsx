@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useApp, type Prompt } from "../app";
+import { useApp, type Prompt } from "../bookApp";
 
 function Open({ prompt }: { prompt: Prompt }) {
   const dialog = useRef<HTMLDialogElement>(null);

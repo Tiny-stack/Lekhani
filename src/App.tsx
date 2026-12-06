@@ -1,6 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import * as app from "./app";
+import * as app from "./bookApp";
 import { Appearance } from "./components/Appearance";
 import { Dialog } from "./components/Dialog";
 import { Editor, type EditorHandle } from "./components/Editor";
@@ -84,6 +84,10 @@ export default function App() {
         e.preventDefault();
         setView({ sidebar: true, focus: false });
         app.toggleSearch(true);
+      } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "h") {
+        e.preventDefault();
+        setView({ sidebar: true, focus: false });
+        app.toggleReplace(true);
       } else if (e.ctrlKey || e.metaKey) {
         const chosen = MODES[Number(e.key) - 1];
         if (chosen) setView({ mode: chosen[0] });
