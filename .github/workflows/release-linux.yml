@@ -1,7 +1,8 @@
-name: Release
+name: Release (Linux)
 
 # Push a tag such as v0.1.0, or start it by hand from the Actions tab.
-# The result is a draft release: nothing is public until you publish it.
+# Each system has its own workflow, so a failure on one does not stop the others.
+# Every installer goes to the same draft release: nothing is public until you publish it.
 on:
   push:
     tags: ["v*"]
@@ -11,33 +12,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-linux-${{ github.ref }}
 
 jobs:
   version:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Check that the version numbers agree
-        run: |
-          app=$(jq -r .version src-tauri/tauri.conf.json)
-          npm=$(jq -r .version package.json)
-          rust=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
-          echo "tauri.conf.json $app, package.json $npm, Cargo.toml $rust"
-          if [ "$app" != "$npm" ] || [ "$app" != "$rust" ]; then
-            echo "::error::The three version numbers differ"
-            exit 1
-          fi
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$app" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME does not match version $app"
-            exit 1
-          fi
-
-  test:
-    uses: ./.github/workflows/ci.yml
+    uses: ./.github/workflows/version.yml
 
   build:
-    needs: [version, test]
+    needs: version
     permissions:
       contents: write
     strategy:
@@ -47,22 +29,12 @@ jobs:
           - name: Linux
             os: ubuntu-22.04 # an older base runs on more distributions
             target: x86_64-unknown-linux-gnu
-          - name: Windows
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - name: macOS (Apple silicon)
-            os: macos-latest
-            target: aarch64-apple-darwin
-          - name: macOS (Intel)
-            os: macos-latest
-            target: x86_64-apple-darwin
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
 
       - name: Install Linux libraries
-        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils
@@ -81,6 +53,12 @@ jobs:
           workspaces: src-tauri
 
       - run: npm ci
+
+      # The tests of this system only. CI covers the rest on every push.
+      - run: npm test
+      - run: npm run build
+      - run: cargo test --locked
+        working-directory: src-tauri
 
       - uses: tauri-apps/tauri-action@v1
         env:

@@ -79,11 +79,16 @@ The AppImage needs no installation: make it executable and run it.
 
 ## Releasing
 
-Two GitHub Actions workflows are in `.github/workflows/`:
+The workflows are in `.github/workflows/`:
 
 - `ci.yml` tests on Linux, Windows and macOS for pushes to `main` and for pull requests.
-- `release.yml` runs those tests, builds installers for Linux, Windows and macOS
-  (Apple silicon and Intel), and attaches them to a **draft** release.
+- `release-linux.yml`, `release-windows.yml` and `release-macos.yml` (Apple silicon
+  and Intel) each test and build their own installers and attach them to the same
+  **draft** release. They run separately, so a failure on one system does not stop
+  the others. `version.yml` is shared: it stops all three if the version numbers differ.
+
+The three start together, so on rare occasions each may create its own draft for the
+tag. If that happens, move the files into one draft and delete the other.
 
 To make a release:
 

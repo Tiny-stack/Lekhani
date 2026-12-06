@@ -1,0 +1,67 @@
+name: Release (Windows)
+
+# Push a tag such as v0.1.0, or start it by hand from the Actions tab.
+# Each system has its own workflow, so a failure on one does not stop the others.
+# Every installer goes to the same draft release: nothing is public until you publish it.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-windows-${{ github.ref }}
+
+jobs:
+  version:
+    uses: ./.github/workflows/version.yml
+
+  build:
+    needs: version
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - run: npm ci
+
+      # The tests of this system only. CI covers the rest on every push.
+      - run: npm test
+      - run: npm run build
+      - run: cargo test --locked
+        working-directory: src-tauri
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: Lekhani v__VERSION__
+          releaseBody: Download the installer for your system below. The installers are not signed.
+          releaseDraft: true
+          prerelease: false
+          args: --target ${{ matrix.target }}

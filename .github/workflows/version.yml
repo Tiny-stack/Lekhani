@@ -1,0 +1,28 @@
+name: Check version
+
+# Used by the release workflows: stops a release whose version numbers disagree.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the version numbers agree
+        run: |
+          app=$(jq -r .version src-tauri/tauri.conf.json)
+          npm=$(jq -r .version package.json)
+          rust=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          echo "tauri.conf.json $app, package.json $npm, Cargo.toml $rust"
+          if [ "$app" != "$npm" ] || [ "$app" != "$rust" ]; then
+            echo "::error::The three version numbers differ"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$app" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $app"
+            exit 1
+          fi
