@@ -74,6 +74,12 @@ pub fn set_front(
     state.with(|b| b.set_front(&subtitle, &author, &front, &cover))
 }
 
+/// Whether this computer can play the sound.
+#[tauri::command]
+pub fn speech_can_play() -> bool {
+    speech::can_play()
+}
+
 /// The voices a speech server offers.
 #[tauri::command]
 pub async fn speech_voices(address: String) -> Result<Vec<String>> {

@@ -65,6 +65,11 @@ export function turnOffSpeech() {
  * highlighted in a text that `source` was cut from. Returns false if nothing was started.
  */
 export async function readAloud(source: string, base = 0): Promise<boolean> {
+  // Without the audio parts the web view hangs, so say so instead of starting.
+  if (!(await speechApi.canPlay().catch(() => true))) {
+    showNotice("This computer cannot play audio from Lekhani: the GStreamer audio plugins are missing. Install gstreamer1.0-plugins-good (Debian, Ubuntu) or gst-plugins-good (Arch, Fedora), then restart Lekhani.");
+    return false;
+  }
   if (!useSpeech.getState().enabled && !(await setupSpeech())) return false;
   const list = sentences(source, base);
   if (!list.length) {

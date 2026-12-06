@@ -241,4 +241,4 @@ Lekhani can read your text aloud with a speech server that you run, such as the 
 
 Text is sent one sentence at a time, two sentences ahead of the one playing, and audio already fetched is reused. Markdown marks, images, code blocks and scene breaks are not read. A server on your own computer keeps the text there; any other server must use `https`. Speech settings are kept on this computer, not in the book. The app makes the requests, so the page itself still cannot reach the internet.
 
-On Linux, playing the audio needs the GStreamer plugins that the web view uses (`gst-plugins-base` and `gst-plugins-good`; the AppImage may need them installed on the system).
+On Linux the web view plays the sound through GStreamer. The AppImage carries the plugins it needs. The `.deb` and `.rpm` use the ones on your system, so install `gstreamer1.0-plugins-good` (Debian, Ubuntu) or `gst-plugins-good` (Arch, Fedora; with `gst-plugins-base`). If they are missing, **Listen** says so instead of starting, because playing without them would make the web view stop responding.

@@ -120,6 +120,48 @@ pub fn speak(address: &str, voice: &str, text: &str) -> Result<Vec<u8>> {
     Ok(audio)
 }
 
+/// The GStreamer parts the Linux web view needs to play sound: `autoaudiosink` (in the
+/// "autodetect" plugin) and the playback plugin. Without them the web view fails inside its own
+/// process and the window stops responding, so reading must not start.
+const NEEDED_PLUGINS: [&str; 2] = ["libgstautodetect.so", "libgstplayback.so"];
+
+fn has_plugins(roots: &[std::path::PathBuf]) -> bool {
+    fn find(dir: &std::path::Path, name: &str, depth: u32) -> bool {
+        let Ok(entries) = std::fs::read_dir(dir) else { return false };
+        entries.flatten().any(|e| {
+            let path = e.path();
+            if path.is_dir() {
+                depth > 0 && find(&path, name, depth - 1)
+            } else {
+                e.file_name().to_string_lossy() == name
+            }
+        })
+    }
+    NEEDED_PLUGINS.iter().all(|name| roots.iter().any(|r| find(r, name, 3)))
+}
+
+/// Whether sound can be played. Only Linux can lack the parts; elsewhere the system provides them.
+pub fn can_play() -> bool {
+    if !cfg!(target_os = "linux") {
+        return true;
+    }
+    let mut roots: Vec<std::path::PathBuf> = ["GST_PLUGIN_SYSTEM_PATH_1_0", "GST_PLUGIN_PATH_1_0"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .flat_map(|v| std::env::split_paths(&v).collect::<Vec<_>>())
+        .collect();
+    // An AppImage carries its own copy under its mount point.
+    if let Some(app) = std::env::var_os("APPDIR") {
+        roots.push(std::path::PathBuf::from(app).join("usr/lib"));
+    }
+    roots.extend(
+        ["/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/local/lib"]
+            .iter()
+            .map(|p| std::path::PathBuf::from(p).join("gstreamer-1.0")),
+    );
+    has_plugins(&roots)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,6 +199,21 @@ mod tests {
             seen
         });
         (address, handle)
+    }
+
+    #[test]
+    fn finds_the_audio_plugins_where_they_are() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let root = dir.path().join("usr/lib"); // like an AppImage's own folder
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(!has_plugins(std::slice::from_ref(&root)));
+        let deep = root.join("x86_64-linux-gnu/gstreamer-1.0");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("libgstautodetect.so"), "").unwrap();
+        assert!(!has_plugins(std::slice::from_ref(&root))); // one of the two is not enough
+        std::fs::write(deep.join("libgstplayback.so"), "").unwrap();
+        assert!(has_plugins(std::slice::from_ref(&root)));
+        assert!(!has_plugins(&[]));
     }
 
     #[test]

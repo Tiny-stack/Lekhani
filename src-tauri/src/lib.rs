@@ -47,6 +47,7 @@ pub fn run() {
             commands::book_info,
             commands::rename_book,
             commands::set_front,
+            commands::speech_can_play,
             commands::speech_voices,
             commands::speech_speak,
             commands::book_fingerprint,
