@@ -13,6 +13,7 @@ use crate::book::{Book, BookInfo, ChapterMeta, ChapterText, Saved, TrashedMeta};
 use crate::error::{Error, Result};
 use crate::history::Version;
 use crate::images;
+use crate::speech;
 use crate::search::SearchHit;
 
 #[derive(Default)]
@@ -71,6 +72,38 @@ pub fn set_front(
     cover: String,
 ) -> Result<()> {
     state.with(|b| b.set_front(&subtitle, &author, &front, &cover))
+}
+
+/// The voices a speech server offers.
+#[tauri::command]
+pub async fn speech_voices(address: String) -> Result<Vec<String>> {
+    tauri::async_runtime::spawn_blocking(move || speech::voices(&address))
+        .await
+        .map_err(|e| Error::Io(e.to_string()))?
+}
+
+/// Audio for one piece of text. The bytes go to the page as they are, not as a list of numbers.
+#[tauri::command]
+pub async fn speech_speak(address: String, voice: String, text: String) -> Result<tauri::ipc::Response> {
+    tauri::async_runtime::spawn_blocking(move || speech::speak(&address, &voice, &text))
+        .await
+        .map_err(|e| Error::Io(e.to_string()))?
+        .map(tauri::ipc::Response::new)
+}
+
+#[tauri::command]
+pub fn book_fingerprint(state: State<OpenBook>) -> Result<String> {
+    state.with(Book::fingerprint)
+}
+
+#[tauri::command]
+pub fn keep_before_external(state: State<OpenBook>, id: String, text: String) -> Result<()> {
+    state.with(|b| b.keep_before_external(&id, &text))
+}
+
+#[tauri::command]
+pub fn write_agent_instructions(state: State<OpenBook>) -> Result<Vec<String>> {
+    state.with(Book::write_agent_instructions)
 }
 
 #[tauri::command]

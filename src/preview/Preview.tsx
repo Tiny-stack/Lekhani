@@ -2,13 +2,19 @@ import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, type
 import { imageUrl, openNote, useApp } from "../bookApp";
 import { findNote } from "../notesIndex";
 import { renderMarkdown } from "./render";
+import { findText } from "./findText";
 import { heightOf, pointsIn } from "./sync";
+
+type Highlights = Map<string, unknown> & { delete(name: string): boolean };
+const highlights = () => (CSS as unknown as { highlights?: Highlights }).highlights;
 
 export interface PreviewHandle {
   /** Puts source line `line` the fraction `at` of the way down the preview. */
   follow(line: number, at: number): void;
   /** Scrolls only if `line` is not comfortably in sight. */
   reveal(line: number): void;
+  /** Shows the sentence being read aloud (the `nth` time that text is written); null clears it. */
+  mark(sentence: { text: string; nth: number } | null): void;
 }
 
 interface Props {
@@ -44,6 +50,18 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview(props, 
     follow: (line: number, at: number) => {
       const page = box.current!;
       page.scrollTop = heightOf(pointsIn(page), line) - at * page.clientHeight;
+    },
+    mark: (sentence) => {
+      const page = box.current;
+      const all = highlights();
+      all?.delete("reading");
+      const range = sentence && page ? findText(page.querySelector("article > div") ?? page, sentence.text, sentence.nth) : null;
+      if (!range || !page) return;
+      const Highlighter = (globalThis as unknown as { Highlight?: new (r: Range) => unknown }).Highlight;
+      if (all && Highlighter) all.set("reading", new Highlighter(range));
+      const seen = page.getBoundingClientRect();
+      const box_ = range.getBoundingClientRect();
+      if (box_.top < seen.top + 40 || box_.bottom > seen.bottom - 40) page.scrollTop += box_.top - seen.top - page.clientHeight * 0.35;
     },
     reveal: (line: number) => {
       const page = box.current!;

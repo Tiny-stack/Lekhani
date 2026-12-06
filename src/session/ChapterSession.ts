@@ -89,6 +89,35 @@ export class ChapterSession {
     return result;
   }
 
+  /**
+   * Looks for a change another program made to the open text. With nothing unsaved the new text
+   * is shown, and the text that was on screen goes to the chapter's history. With unsaved changes
+   * they are kept, and the conflict choice (keep mine, or load the file) is offered.
+   */
+  async checkDisk(): Promise<"same" | "reloaded" | "conflict"> {
+    const id = this.state.id;
+    if (!id || this.state.status === "conflict") return "same";
+    await this.queue; // let a save that is running finish first
+    const status = (): SaveStatus => this.state.status; // read again: it can change while waiting
+    if (this.state.id !== id || status() === "conflict") return "same";
+    let disk: ChapterText;
+    try {
+      disk = await this.store.readChapter(id);
+    } catch {
+      return "same"; // missing or unreadable: the lists show that
+    }
+    if (disk.revision === this.revision || this.state.id !== id) return "same";
+    if (this.dirty || status() === "saving") {
+      this.set({ status: "conflict", error: null });
+      return "conflict";
+    }
+    const before = this.getText();
+    // The old text must be recoverable. If that fails, leave the screen alone and try again later.
+    if (before) await this.store.keepBeforeExternal(id, before);
+    this.show(id, disk);
+    return "reloaded";
+  }
+
   /** Conflict choice: keep the editor's text and replace the file. */
   async overwrite(): Promise<boolean> {
     const id = this.state.id;

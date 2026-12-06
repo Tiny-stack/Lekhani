@@ -1,3 +1,5 @@
+import { setupSpeech, turnOffSpeech } from "../speech/readAloud";
+import { useSpeech } from "../speech/settings";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -64,6 +66,7 @@ function Row({ chapter, words, current }: { chapter: ChapterMeta; words: number;
 
 export function Sidebar({ currentId, liveWords }: { currentId: string | null; liveWords: number }) {
   const { book, chapters, parts, notes, trash, search, replacing, lastBackup, progress } = app.useApp();
+  const speechOn = useSpeech((s) => s.enabled);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -90,6 +93,9 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
           <button onClick={(e) => { closeMenu(e); void app.editFront(); }}>Title page…</button>
           <button onClick={(e) => { closeMenu(e); void app.addPart(); }}>New part…</button>
           <button onClick={(e) => { closeMenu(e); void app.importChapters(); }}>Import chapters…</button>
+          <button onClick={(e) => { closeMenu(e); void app.writeAgentInstructions(); }} title="Rules for AI tools that work on the book's files">Agent instructions…</button>
+          <button onClick={(e) => { closeMenu(e); void setupSpeech(); }} title="Choose the speech server and voice">Read aloud settings…</button>
+          {speechOn && <button onClick={(e) => { closeMenu(e); turnOffSpeech(); }}>Turn off read aloud</button>}
           <button onClick={(e) => { closeMenu(e); void app.openBook(); }}>Open book…</button>
           <button onClick={(e) => { closeMenu(e); void app.newBook(); }}>New book…</button>
         </Menu>

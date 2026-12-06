@@ -8,6 +8,9 @@ const SOURCES: Record<Version["source"], string> = {
   manual: "Saved by you",
   beforeRestore: "Before a restore",
   beforeOverwrite: "Other program's text",
+  beforeReplace: "Before find and replace",
+  beforeSplit: "Before a split",
+  beforeExternal: "Before another program's change",
 };
 
 function Pieces({ pieces, kind }: { pieces: Piece[] | null; kind: "del" | "ins" }) {

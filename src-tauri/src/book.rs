@@ -314,6 +314,8 @@ impl Book {
             parts: Vec::new(),
             bible: Vec::new(),
         })?;
+        // A convenience for agents: a failure here must not stop the book from being created.
+        let _ = book.write_agent_instructions();
         Ok(book)
     }
 
@@ -980,6 +982,7 @@ impl Book {
     }
 }
 
+mod agents;
 mod notes;
 pub use notes::Mention;
 mod parts;

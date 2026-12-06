@@ -224,3 +224,21 @@ Write `[[Ann Lee]]` in a chapter or note to link to that note, or `[[Ann Lee|the
 ## Export as Word
 
 **Export as Word** in the sidebar saves the book as a `.docx` file for editors, agents and anyone who works in Word or LibreOffice. It has the cover, title page, front matter, a contents page, parts and chapters as real headings (each chapter starts on a new page), bold and italic, quotes, bullet and numbered lists, scene breaks, links and images with their captions. The contents page is a Word field: when you open the file, Word asks whether to update fields. Say yes to fill in the page numbers. The page is A4 with page numbers in the footer; change it in Word if you need Letter. WebP images cannot be included, and are reported.
+
+## Working with AI agents and other programs
+
+The book is plain files, so a tool such as Claude Code or Codex, or a sync program, can edit it while Lekhani is open. The app looks for changes every two seconds and when its window gets focus, and shows new chapters, titles and text without a restart. When another program changes the chapter you have open and you have not typed anything unsaved, the new text appears and the text that was on screen is kept in the chapter's History ("Before another program's change"). If you have unsaved typing, it is kept, and you choose between **Keep my text** and **Load the file**, as for any other change to the file.
+
+Every new book starts with these two files. For a book made earlier, **⋯ → Agent instructions…** writes `AGENTS.md` and `CLAUDE.md` in the book's folder. They explain how the book is stored, the writing conventions, and the rules an agent should follow: focused edits, no deleting files, and care with `book.json`. Files that already exist are left alone. The app itself never sends your text anywhere. An agent talks to its own provider, so only use one you are happy to share the manuscript with.
+
+## Read aloud
+
+Lekhani can read your text aloud with a speech server that you run, such as the Kokoro server. It is off until you turn it on.
+
+1. **⋯ → Read aloud settings…** in the sidebar (or the first time you press **Listen**). The dialog says where your text will go. Enter the server's address (the default is `http://127.0.0.1:8000`), then choose a voice and speed. The server needs `GET /voices` and `POST /tts` with `{"text": …, "voice": …}`, answering with WAV audio.
+2. Select text, right-click and choose **Read aloud**; or press **Listen** in the toolbar to read the selection, or everything from the cursor to the end of the chapter.
+3. A bar shows the sentence being read, with previous, pause, next, stop and a speed choice. The sentence is highlighted in the editor.
+
+Text is sent one sentence at a time, two sentences ahead of the one playing, and audio already fetched is reused. Markdown marks, images, code blocks and scene breaks are not read. A server on your own computer keeps the text there; any other server must use `https`. Speech settings are kept on this computer, not in the book. The app makes the requests, so the page itself still cannot reach the internet.
+
+On Linux, playing the audio needs the GStreamer plugins that the web view uses (`gst-plugins-base` and `gst-plugins-good`; the AppImage may need them installed on the system).

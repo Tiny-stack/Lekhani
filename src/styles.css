@@ -257,3 +257,14 @@ dialog .dialog-image { display: block; max-width: 11rem; max-height: 15rem; marg
 .link-menu .panel button { border: 0; text-align: left; padding-block: 0.4rem; }
 .hint { font-size: 0.78rem; }
 .export { display: grid; grid-template-columns: auto 1fr 1fr 1fr; gap: 0.4rem; align-items: center; }
+
+/* Read aloud. A plain colour first, for web views that do not know color-mix. */
+.editor .reading { background-color: rgba(255, 190, 70, 0.35); background-color: color-mix(in srgb, var(--accent) 30%, transparent); border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 190, 70, 0.35); }
+.reader-bar { display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.9rem; border-bottom: 1px solid var(--line); }
+.reader-bar.notice { color: var(--danger); }
+.reader-bar .count { white-space: nowrap; }
+.reader-bar .sentence { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.context-menu { position: fixed; z-index: 50; display: flex; flex-direction: column; min-width: 9rem; padding: 0.25rem; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3); }
+.context-menu button { text-align: left; border: 0; background: transparent; }
+.context-menu button:hover:not(:disabled) { background: var(--select); }
+::highlight(reading) { background-color: rgba(255, 190, 70, 0.4); }

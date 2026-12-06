@@ -1,9 +1,9 @@
 import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorState } from "@codemirror/state";
+import { EditorState, StateEffect, StateField } from "@codemirror/state";
 import { useView } from "../view";
-import { drawSelection, EditorView, keymap, placeholder } from "@codemirror/view";
+import { Decoration, drawSelection, EditorView, keymap, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 
@@ -24,6 +24,15 @@ export interface EditorHandle {
   linkTo(title: string): void;
   /** Selects the first occurrence of `text`, ignoring case. */
   reveal(text: string): void;
+  /** The whole text, with positions that match the editor's (a line break counts as one). */
+  docText(): string;
+  /** The selected range; empty (`from === to`) if nothing is selected. */
+  selection(): { from: number; to: number };
+  /** Shows a range as the part being read aloud, scrolling to it if it is out of sight. Null clears it. */
+  mark(range: { from: number; to: number } | null): void;
+  cut(): void;
+  copy(): void;
+  paste(): void;
 }
 
 interface Props {
@@ -38,6 +47,22 @@ interface Props {
   /** Ctrl or Cmd and a click on [[a link]]. */
   onFollowLink(target: string): void;
 }
+
+const setMark = StateEffect.define<{ from: number; to: number } | null>();
+/** The sentence being read aloud. It follows the text if the writer types meanwhile. */
+const marked = StateField.define({
+  create: () => Decoration.none,
+  update(value, tr) {
+    value = value.map(tr.changes);
+    for (const e of tr.effects) {
+      if (!e.is(setMark)) continue;
+      const len = tr.state.doc.length;
+      value = e.value && e.value.from < len ? Decoration.set([Decoration.mark({ class: "reading" }).range(e.value.from, Math.min(e.value.to, len))]) : Decoration.none;
+    }
+    return value;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
 
 const highlight = HighlightStyle.define([
   { tag: tags.heading, fontWeight: "bold" },
@@ -117,6 +142,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
           }),
           EditorView.contentAttributes.of({ "aria-label": "Chapter text" }),
           placeholder("Start writing…"),
+          marked,
           EditorView.updateListener.of((update) => {
             // Typing, or moving with the keys (not a mouse click, which would make the text jump).
             const moved = update.transactions.some((t) => t.isUserEvent("select") && !t.isUserEvent("select.pointer"));
@@ -174,6 +200,44 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
       const link = picked && picked.toLowerCase() !== title.toLowerCase() && !/[[\]|]/.test(picked) ? `[[${title}|${picked}]]` : `[[${title}]]`;
       editor.dispatch({ changes: { from, to, insert: link }, selection: { anchor: from + link.length } });
       editor.focus();
+    },
+    docText: () => view.current!.state.doc.toString(),
+    selection: () => {
+      const { from, to } = view.current!.state.selection.main;
+      return { from, to };
+    },
+    mark: (range) => {
+      const editor = view.current!;
+      const effects: StateEffect<unknown>[] = [setMark.of(range)];
+      if (range && editor.dom.offsetParent && range.from < editor.state.doc.length) {
+        effects.push(EditorView.scrollIntoView(range.from, { y: "nearest", yMargin: 120 }));
+      }
+      editor.dispatch({ effects });
+    },
+    cut: () => {
+      const editor = view.current!;
+      const { from, to } = editor.state.selection.main;
+      if (from === to) return;
+      void navigator.clipboard.writeText(editor.state.sliceDoc(from, to)).then(() => {
+        editor.dispatch({ changes: { from, to }, userEvent: "delete.cut" });
+        editor.focus();
+      });
+    },
+    copy: () => {
+      const editor = view.current!;
+      const { from, to } = editor.state.selection.main;
+      if (from !== to) void navigator.clipboard.writeText(editor.state.sliceDoc(from, to));
+      editor.focus();
+    },
+    paste: () => {
+      const editor = view.current!;
+      void navigator.clipboard.readText().then(
+        (text) => {
+          editor.dispatch(editor.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true });
+          editor.focus();
+        },
+        () => editor.focus(), // the system may refuse; Ctrl+V still works
+      );
     },
     reveal: (text: string) => {
       const editor = view.current!;

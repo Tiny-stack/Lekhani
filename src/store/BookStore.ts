@@ -74,7 +74,7 @@ export interface Version {
   id: number;
   /** Seconds since 1970. */
   createdAt: number;
-  source: "auto" | "manual" | "beforeRestore" | "beforeOverwrite";
+  source: "auto" | "manual" | "beforeRestore" | "beforeOverwrite" | "beforeReplace" | "beforeSplit" | "beforeExternal";
   words: number;
 }
 
@@ -150,6 +150,13 @@ export interface BookStore {
   setChapterDetails(id: string, status: Status, synopsis: string): Promise<void>;
   /** `afterId` is a chapter, a part (to become its first chapter), or null for the very start. */
   moveChapter(id: string, afterId: string | null): Promise<void>;
+
+  /** A code that changes when any chapter, note or the book's list changes on disk. */
+  fingerprint(): Promise<string>;
+  /** Keeps `text` in a chapter's history, as it was before another program changed the file. */
+  keepBeforeExternal(id: string, text: string): Promise<void>;
+  /** Writes AGENTS.md and CLAUDE.md in the book's folder, leaving existing ones alone. Resolves to the names written. */
+  writeAgentInstructions(): Promise<string[]>;
 
   listNotes(): Promise<NoteMeta[]>;
   createNote(kind: NoteKind, title: string): Promise<string>;

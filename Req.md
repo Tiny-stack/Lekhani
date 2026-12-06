@@ -107,16 +107,17 @@ Reads selected text using a speech service that the writer configures, starting 
 
 | ID | Requirement | Priority |
 |---|---|---|
-| T1 | Select text, right-click and choose **Read aloud**; pause, previous, next and stop | L |
-| T2 | Send one sentence per request, cutting sentences over about 300 characters, and fetch two ahead while one plays; Markdown symbols and image lines are not read | L |
+| T1 | Select text, right-click and choose **Read aloud** (the menu keeps Cut, Copy and Paste and appears only when text is selected); or press **Listen** in the toolbar to read the selection, or from the cursor to the end of the chapter; pause, previous sentence, next sentence and stop, and a speed choice | L |
+| T2 | Send one sentence per request, cutting sentences over about 300 characters, and fetch two ahead while one plays; Markdown symbols, image lines, code blocks and scene breaks are not read | L |
 | T3 | Connect to the local Kokoro server: URL (default `http://127.0.0.1:8000`), voice from `GET /voices`, speed; audio from `POST /tts` with `{text, voice}`, returned as WAV | L |
-| T4 | Off by default, with a clear notice of where the text is sent; a server on the writer's own computer keeps it offline | L |
-| T5 | Keep any API key in the system keychain, and no speech settings in the book folder | L |
+| T4 | Off by default, with a clear notice of where the text is sent, shown when it is turned on; a server on the writer's own computer keeps it offline; reading more than 5,000 characters asks first, showing the size | L |
+| T5 | Keep any API key in the system keychain (only needed once T6 exists), and no speech settings in the book folder: they are kept on this computer, like the view settings | L |
 | T6 | Other services: an OpenAI-compatible speech API, or a custom request (URL, headers, a body containing `{{text}}`, and where the audio is in the reply) | L |
-| T7 | Highlight the sentence being read, and read from a chosen point to the end of the chapter | L |
-| T8 | Show the character count before reading long selections, and reuse audio already fetched | L |
+| T7 | Highlight the sentence being read in the editor (not in the preview), and read from the cursor to the end of the chapter | L |
+| T8 | Show the character count before reading long selections, and reuse audio already fetched (up to 48 MB, oldest dropped first) | L |
 | T9 | Save the audio to a file, for audiobook drafts | L |
 
+- Built: T1 to T5, T7 and T8 (with Kokoro). Not built: T6 (other services) and T9 (save audio).
 - Build order: first test audio playback in the Linux webview; then T1 to T5; then T6 to T8; T9 last.
 - Rust makes the requests, so the page stays blocked from the internet. HTTPS is required except for a server on the same computer.
 - Linux playback depends on installed media plugins, and the AppImage may need to bundle them. Playing audio from Rust is the fallback.
@@ -131,8 +132,8 @@ Lets the writer use their own agent, such as Claude Code or Codex.
 
 | ID | Requirement | Priority |
 |---|---|---|
-| A1 | Refresh the screen when files change on disk, without losing unsaved text | L |
-| A2 | Instructions file in the book folder (`CLAUDE.md`, `AGENTS.md`) explaining its rules | L |
+| A1 | Refresh the screen when files change on disk, without losing unsaved text: the app checks every two seconds and when its window gets focus; the chapter list, notes and the open chapter update; the text that was on screen goes to the chapter's history; unsaved typing is kept and the existing conflict choice is offered | L |
+| A2 | Instructions file in the book folder (`CLAUDE.md`, `AGENTS.md`) explaining its rules; written when a book is created, and on request from the ⋯ menu for older books; never overwrites an existing file | L |
 | A3 | MCP server on the Rust core to list, read, add, move, edit and search chapters | L |
 | A4 | Save a version before an agent changes a chapter, record its source, and allow restore | L |
 | A5 | Agent access is off by default, with a clear notice that manuscript text is sent to the AI provider | L |

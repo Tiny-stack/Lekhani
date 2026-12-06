@@ -2,10 +2,12 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as app from "./bookApp";
 import { Appearance } from "./components/Appearance";
+import { ContextMenu } from "./components/ContextMenu";
 import { Dialog } from "./components/Dialog";
 import { Editor, type EditorHandle } from "./components/Editor";
 import { History } from "./components/History";
 import { closeMenu, Menu } from "./components/Menu";
+import { ReaderBar } from "./components/ReaderBar";
 import { SidebarResizer } from "./components/SidebarResizer";
 import { PrintBook } from "./components/PrintBook";
 import { Sidebar } from "./components/Sidebar";
@@ -15,6 +17,7 @@ import { NOTES } from "./store/BookStore";
 import { findNote } from "./notesIndex";
 import { flatten, itemId } from "./parts";
 import { scenes } from "./scenes";
+import { reader, readAloud } from "./speech/readAloud";
 import { setView, useView, zoom, type Mode } from "./view";
 
 const MODES: [Mode, string][] = [["read", "Read"], ["write", "Write"], ["split", "Split"]];
@@ -40,6 +43,31 @@ export default function App() {
   const heading = chapter ? `Chapter ${chapter.number}: ${chapter.title}` : note?.title;
   const { mode, sidebar, focus } = useView();
   const writing = mode !== "read";
+  const spoken = useSyncExternalStore(reader.subscribe, reader.snapshot);
+  /** Whether the sentence being read can be shown in the editor (it can't if the text came from the preview). */
+  const markEditor = useRef(true);
+  const [context, setContext] = useState<{ x: number; y: number; from: number; to: number; text: string; inEditor: boolean } | null>(null);
+
+  // Reading stops when another chapter is shown, and the sentence read is marked in the editor.
+  useEffect(() => reader.stop(), [session.id, session.generation]);
+  useEffect(() => {
+    const reading = spoken.state !== "idle" && spoken.state !== "error";
+    editor.current?.mark(markEditor.current && reading ? spoken.range : null);
+    preview.current?.mark(reading ? { text: spoken.text, nth: spoken.nth } : null);
+  }, [spoken.state, spoken.unit, spoken.range, mode]);
+
+  /** The selected text, or from the cursor to the end of the chapter. */
+  const listen = () => {
+    const ed = editor.current;
+    if (!ed) return;
+    const doc = ed.docText();
+    const { from, to } = ed.selection();
+    const picked = useView.getState().mode === "read" ? (window.getSelection()?.toString() ?? "").trim() : "";
+    markEditor.current = !picked;
+    if (picked) void readAloud(picked);
+    else if (from !== to) void readAloud(doc.slice(from, to), from);
+    else void readAloud(doc.slice(from), from);
+  };
 
   useLayoutEffect(() => setText(session.loaded), [session.generation]);
 
@@ -127,8 +155,10 @@ export default function App() {
       if (!(await app.prepareToClose())) event.preventDefault();
     });
     const stopBackups = app.startBackups();
+    const stopWatching = app.startWatching();
     return () => {
       stopBackups();
+      stopWatching();
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("wheel", onWheel);
       void unlisten.then((stop) => stop());
@@ -171,6 +201,11 @@ export default function App() {
             ))}
             <button title="F9" onClick={() => setView({ focus: true })}>Focus</button>
             <Appearance />
+            {heading && (
+              <button title="Read aloud: the selected text, or from the cursor to the end" disabled={spoken.state !== "idle" && spoken.state !== "error"} onClick={listen}>
+                Listen
+              </button>
+            )}
             <span className="spacer" />
             {heading && (
               <>
@@ -259,8 +294,23 @@ export default function App() {
         {backupError && <p className="notice" role="alert">Backup failed: {backupError}</p>}
         {session.warning && <p className="notice" role="alert">{session.warning}</p>}
         {session.status === "error" && <p className="notice" role="alert">Could not save: {session.error}</p>}
+        <ReaderBar />
         {heading && mode === "write" && <h1 className="heading">{heading}</h1>}
-        <div className={`panes ${mode}`} hidden={!heading}>
+        <div
+          className={`panes ${mode}`}
+          hidden={!heading}
+          onContextMenu={(e) => {
+            // Only with words selected, so the usual menu (and spelling suggestions) stays otherwise.
+            const inEditor = !!(e.target as Element).closest(".editor");
+            const ed = editor.current;
+            if (!ed) return;
+            const { from, to } = inEditor ? ed.selection() : { from: 0, to: 0 };
+            const text = inEditor ? ed.docText().slice(from, to) : (window.getSelection()?.toString() ?? "");
+            if (!text.trim()) return;
+            e.preventDefault();
+            setContext({ x: e.clientX, y: e.clientY, from, to, text, inEditor });
+          }}
+        >
           {/* Kept mounted so there is only ever one editor. */}
           <div className="page" hidden={!writing}>
             <Editor
@@ -294,6 +344,25 @@ export default function App() {
           <p className="empty muted">{chapters.length ? "Select a chapter." : "Add your first chapter to begin."}</p>
         )}
       </main>
+      {context && (
+        <ContextMenu
+          x={context.x}
+          y={context.y}
+          onClose={() => setContext(null)}
+          items={[
+            { label: "Cut", disabled: !context.inEditor, run: () => editor.current?.cut() },
+            { label: "Copy", run: () => (context.inEditor ? editor.current?.copy() : void navigator.clipboard.writeText(context.text)) },
+            { label: "Paste", disabled: !context.inEditor, run: () => editor.current?.paste() },
+            {
+              label: "Read aloud",
+              run: () => {
+                markEditor.current = context.inEditor;
+                void readAloud(context.text.trim(), context.inEditor ? context.from : 0);
+              },
+            },
+          ]}
+        />
+      )}
       <History />
       <Dialog />
       <PrintBook />

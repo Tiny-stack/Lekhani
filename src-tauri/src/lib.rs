@@ -12,6 +12,7 @@ mod links;
 mod progress;
 mod replace;
 mod search;
+mod speech;
 
 pub fn run() {
     tauri::Builder::default()
@@ -46,6 +47,11 @@ pub fn run() {
             commands::book_info,
             commands::rename_book,
             commands::set_front,
+            commands::speech_voices,
+            commands::speech_speak,
+            commands::book_fingerprint,
+            commands::keep_before_external,
+            commands::write_agent_instructions,
             commands::list_notes,
             commands::create_note,
             commands::rename_note,

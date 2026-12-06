@@ -528,3 +528,38 @@ fn the_story_bible_holds_notes_and_links_follow_renames() {
     let timeline = book.read_chapter("timeline").unwrap();
     book.save_chapter("timeline", "1900: born", &timeline.revision).unwrap();
 }
+
+#[test]
+fn the_fingerprint_changes_when_another_program_edits_a_file() {
+    let (dir, book) = new_book();
+    let id = add(&book, &["One"]).remove(0);
+    let before = book.fingerprint().unwrap();
+    assert_eq!(before, book.fingerprint().unwrap());
+    let file = dir.path().join("MyBook/chapters").join(format!("{id}.md"));
+    std::fs::write(&file, "changed outside").unwrap();
+    let after = book.fingerprint().unwrap();
+    assert_ne!(before, after);
+    std::fs::write(dir.path().join("MyBook/book.json.bak"), "x").unwrap(); // other files are not watched
+    std::fs::create_dir_all(dir.path().join("MyBook/backups")).unwrap();
+    std::fs::write(dir.path().join("MyBook/backups/x.zip"), "x").unwrap();
+    assert_eq!(after, book.fingerprint().unwrap());
+    book.rename_chapter(&id, "Renamed").unwrap();
+    assert_ne!(after, book.fingerprint().unwrap());
+
+    book.keep_before_external(&id, "the old text").unwrap();
+    assert_eq!(book.list_versions(&id).unwrap()[0].source, "beforeExternal");
+}
+
+#[test]
+fn a_new_book_gets_agent_instructions_that_are_never_overwritten() {
+    let (dir, book) = new_book();
+    let root = dir.path().join("MyBook");
+    let agents = std::fs::read_to_string(root.join("AGENTS.md")).unwrap();
+    assert!(agents.contains("Working on \"My Book\"") && agents.contains("book.json"));
+    assert_eq!(std::fs::read_to_string(root.join("CLAUDE.md")).unwrap(), agents);
+    assert!(book.write_agent_instructions().unwrap().is_empty());
+    std::fs::remove_file(root.join("AGENTS.md")).unwrap();
+    std::fs::write(root.join("CLAUDE.md"), "my own rules").unwrap();
+    assert_eq!(book.write_agent_instructions().unwrap(), ["AGENTS.md"]);
+    assert_eq!(std::fs::read_to_string(root.join("CLAUDE.md")).unwrap(), "my own rules");
+}

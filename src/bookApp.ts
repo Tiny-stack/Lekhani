@@ -102,7 +102,7 @@ const get = useApp.getState;
 const set = useApp.setState;
 session.setAutosave(get().autosave);
 
-function ask(prompt: Omit<Prompt, "resolve">) {
+export function ask(prompt: Omit<Prompt, "resolve">) {
   get().prompt?.resolve(null);
   return new Promise<Answer | null>((resolve) => {
     set({
@@ -667,6 +667,61 @@ async function runBackup() {
 }
 
 export const backUpNow = () => action(runBackup);
+
+const WATCH_EVERY = 2000;
+
+/**
+ * Looks now and then for changes made to the book's files by other programs, such as an AI agent
+ * or a sync tool, and shows them. Unsaved typing is never replaced.
+ */
+export const startWatching = () => {
+  let seen = "";
+  let looking = false;
+  const look = async () => {
+    if (looking || document.hidden || !get().book) return;
+    looking = true;
+    try {
+      const code = await store.fingerprint();
+      if (code === seen) return;
+      const first = seen === "";
+      seen = code;
+      if (first) return;
+      // Queued with the writer's own actions, but without clearing their messages.
+      const done = running.then(async () => {
+        await refresh();
+        const title = get().chapters.find((c) => c.id === session.state.id)?.title;
+        if ((await session.checkDisk()) === "reloaded") {
+          set({ info: `${title ? `“${title}”` : "This text"} was changed by another program. The earlier text is in its history.` });
+        }
+      });
+      running = done.catch(() => {});
+      await done;
+    } catch (e) {
+      console.error("could not look for changes", e);
+    } finally {
+      looking = false;
+    }
+  };
+  const timer = setInterval(() => void look(), WATCH_EVERY);
+  window.addEventListener("focus", look);
+  return () => {
+    clearInterval(timer);
+    window.removeEventListener("focus", look);
+  };
+};
+
+export const writeAgentInstructions = () =>
+  action(async () => {
+    const answer = await ask({
+      title: "Instructions for AI agents",
+      message:
+        "Writes AGENTS.md and CLAUDE.md in the book's folder. They tell tools such as Claude Code or Codex how the book is stored and the rules to follow, so they do not damage it. Files that already exist are not changed. Nothing is sent anywhere by the app.",
+      choices: [{ label: "Write the files", value: "write" }],
+    });
+    if (!answer) return;
+    const written = await store.writeAgentInstructions();
+    set({ info: written.length ? `Wrote ${written.join(" and ")} in the book's folder.` : "AGENTS.md and CLAUDE.md already exist; they were not changed." });
+  });
 
 const BACKUP_EVERY = 15 * 60 * 1000;
 export const startBackups = () => {

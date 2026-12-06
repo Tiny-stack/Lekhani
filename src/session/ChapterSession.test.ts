@@ -13,6 +13,7 @@ function fakeStore() {
       return { revision: String(++disk.rev), warning: null };
     }),
     saveVersion: vi.fn(async () => {}),
+    keepBeforeExternal: vi.fn(async () => {}),
   };
   const session = new ChapterSession(store as unknown as BookStore);
   session.show("a", { text: "old", revision: "1" });
@@ -86,5 +87,30 @@ describe("ChapterSession", () => {
 describe("countWords", () => {
   it("ignores punctuation and counts other scripts", () => {
     expect(countWords("# Heading\n\nOne two — three. नमस्ते दुनिया")).toBe(6);
+  });
+
+  it("shows another program's change, keeping the old text in history", async () => {
+    const { disk, store, session } = fakeStore();
+    expect(await session.checkDisk()).toBe("same");
+    disk.text = "by an agent";
+    disk.rev = 2;
+    expect(await session.checkDisk()).toBe("reloaded");
+    expect(session.state.loaded).toBe("by an agent");
+    expect(store.keepBeforeExternal).toHaveBeenCalledWith("a", "old");
+    expect(await session.checkDisk()).toBe("same");
+  });
+
+  it("never replaces unsaved typing with another program's change", async () => {
+    const { disk, store, session } = fakeStore();
+    session.setAutosave(false);
+    session.edit(() => "mine");
+    disk.text = "theirs";
+    disk.rev = 2;
+    expect(await session.checkDisk()).toBe("conflict");
+    expect(session.state.status).toBe("conflict");
+    expect(session.text).toBe("mine");
+    expect(store.keepBeforeExternal).not.toHaveBeenCalled();
+    expect(await session.overwrite()).toBe(true);
+    expect(disk.text).toBe("mine");
   });
 });
