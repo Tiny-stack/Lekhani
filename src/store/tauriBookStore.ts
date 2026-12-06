@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import type { BookStore } from "./BookStore";
 
 export const tauriBookStore: BookStore = {
@@ -22,6 +22,10 @@ export const tauriBookStore: BookStore = {
   saveVersion: (id, outside) => invoke("save_version", { id, outside }),
   restoreVersion: (id, version) => invoke("restore_version", { id, version }),
   search: (query) => invoke("search", { query }),
+  chooseImage: () => invoke("choose_image"),
+  addImage: () => invoke("add_image"),
+  // The query only keeps books with same-named images apart in the webview's cache.
+  imageUrl: (bookPath, name) => `${convertFileSrc(name, "bookimg")}?book=${encodeURIComponent(bookPath)}`,
   exportMarkdown: () => invoke("export_markdown"),
   print: () => invoke("print_page"),
   backUp: () => invoke("back_up"),

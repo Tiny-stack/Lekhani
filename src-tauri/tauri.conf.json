@@ -12,7 +12,7 @@
   "app": {
     "windows": [{ "title": "Lekhani", "width": 1200, "height": 800, "minWidth": 720, "minHeight": 480 }],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
+      "csp": "default-src 'self'; img-src 'self' bookimg: http://bookimg.localhost; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
       "dangerousDisableAssetCspModification": ["style-src"]
     }
   },

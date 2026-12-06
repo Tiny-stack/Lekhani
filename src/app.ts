@@ -3,6 +3,7 @@
 import { join } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
+import { describe, imageMarkdown } from "./preview/images";
 import { ChapterSession, errorMessage } from "./session/ChapterSession";
 import type { BookInfo, ChapterMeta, SearchHit, TrashedMeta, Version } from "./store/BookStore";
 import { tauriBookStore as store } from "./store/tauriBookStore";
@@ -13,9 +14,15 @@ export interface Prompt {
   title: string;
   message?: string;
   /** Present when the dialog asks for text. */
-  input?: string;
+  fields?: { label: string; initial?: string; optional?: boolean }[];
   choices: { label: string; value: string; danger?: boolean }[];
-  resolve: (answer: { choice: string; input: string } | null) => void;
+  resolve: (answer: Answer | null) => void;
+}
+
+export interface Answer {
+  choice: string;
+  /** One for each field. */
+  inputs: string[];
 }
 
 interface AppState {
@@ -33,7 +40,7 @@ interface AppState {
   /** A success message, as opposed to `notice`. */
   info: string | null;
   /** The whole book, rendered for printing. */
-  printing: { title: string; chapters: { heading: string; text: string }[] } | null;
+  printing: { path: string; title: string; chapters: { heading: string; text: string }[] } | null;
   backupError: string | null;
   lastBackup: Date | null;
 }
@@ -62,7 +69,7 @@ session.setAutosave(get().autosave);
 
 function ask(prompt: Omit<Prompt, "resolve">) {
   get().prompt?.resolve(null);
-  return new Promise<{ choice: string; input: string } | null>((resolve) => {
+  return new Promise<Answer | null>((resolve) => {
     set({
       prompt: {
         ...prompt,
@@ -76,8 +83,8 @@ function ask(prompt: Omit<Prompt, "resolve">) {
 }
 
 async function askTitle(title: string, initial: string, action: string): Promise<string | null> {
-  const answer = await ask({ title, input: initial, choices: [{ label: action, value: "ok" }] });
-  return answer?.input.trim() || null;
+  const answer = await ask({ title, fields: [{ label: "Title", initial }], choices: [{ label: action, value: "ok" }] });
+  return answer?.inputs[0].trim() || null;
 }
 
 let running: Promise<unknown> = Promise.resolve();
@@ -391,12 +398,53 @@ async function saveFirst(): Promise<boolean> {
   return true;
 }
 
+export const imageUrl = (bookPath: string, name: string) => store.imageUrl(bookPath, name);
+
+/** `insert` puts the new Markdown into the editor. */
+export const insertImage = (insert: (markdown: string) => void) =>
+  action(async () => {
+    const { id, generation } = session.state;
+    if (!id) return;
+    const file = await store.chooseImage();
+    if (!file) return;
+    const answer = await ask({
+      title: "Insert image",
+      message: file,
+      fields: [
+        { label: "Description", initial: describe(file) },
+        { label: "Title shown as a caption", optional: true },
+      ],
+      choices: [{ label: "Insert", value: "ok" }],
+    });
+    // Only into the text that was open when the writer asked.
+    if (!answer || session.state.id !== id || session.state.generation !== generation) return;
+    const name = await store.addImage();
+    insert(imageMarkdown(name, answer.inputs[0], answer.inputs[1]));
+  });
+
 export const exportBook = () =>
   action(async () => {
     if (!(await saveFirst())) return;
-    const path = await store.exportMarkdown();
-    if (path) set({ info: `Exported to ${path}` });
+    const exported = await store.exportMarkdown();
+    if (!exported) return;
+    const { path, missing } = exported;
+    if (missing.length) set({ notice: `Exported to ${path}, but these images could not be copied: ${missing.join(", ")}` });
+    else set({ info: `Exported to ${path}` });
   });
+
+/** Waits, though not for ever, for images; resolves to those with nothing to show. */
+async function unloadedImages(images: HTMLImageElement[]) {
+  const loaded = images.map(
+    (image) =>
+      new Promise((done) => {
+        if (image.complete) done(null);
+        image.addEventListener("load", done);
+        image.addEventListener("error", done);
+      }),
+  );
+  await Promise.race([Promise.all(loaded), new Promise((done) => setTimeout(done, 15_000))]);
+  return images.filter((image) => !image.complete || image.naturalWidth === 0);
+}
 
 export const printBook = () =>
   action(async () => {
@@ -408,8 +456,18 @@ export const printBook = () =>
       const { text } = await store.readChapter(c.id);
       chapters.push({ heading: `Chapter ${c.number}: ${c.title}`, text });
     }
-    set({ printing: { title: get().book!.title, chapters } });
+    const { path, title } = get().book!;
+    set({ printing: { path, title, chapters } });
     // Let the pages appear in the document before the dialog opens.
     await new Promise((done) => setTimeout(done, 100));
+    const broken = await unloadedImages([...document.querySelectorAll<HTMLImageElement>(".print img")]);
+    if (broken.length) {
+      const answer = await ask({
+        title: "Some images did not load",
+        message: broken.map((image) => image.alt || "(no description)").join(", "),
+        choices: [{ label: "Print without them", value: "print" }],
+      });
+      if (!answer) return;
+    }
     await store.print();
   });

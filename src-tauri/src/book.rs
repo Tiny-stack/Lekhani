@@ -13,6 +13,7 @@ use uuid::Uuid;
 use crate::error::{Error, Result};
 use crate::files::{inside, revision, write_atomic};
 use crate::history::{History, Source, Version};
+use crate::images;
 use crate::search::{self, Document, SearchHit};
 
 const MANIFEST: &str = "book.json";
@@ -21,7 +22,7 @@ const CHAPTERS: &str = "chapters";
 const TRASH: &str = "trash";
 const NOTES: &str = "notes";
 const APP: &str = ".app";
-const FOLDERS: [&str; 5] = [CHAPTERS, NOTES, TRASH, APP, "backups"];
+const FOLDERS: [&str; 6] = [CHAPTERS, NOTES, TRASH, images::FOLDER, APP, "backups"];
 /// The book's notes. They are read and saved like chapters, under these ids.
 const NOTE_NAMES: [(&str, &str); 2] = [("world", "World notes"), ("todo", "To do")];
 
@@ -95,8 +96,10 @@ pub struct ChapterText {
     pub revision: String,
 }
 
+/// Image descriptions and captions are not counted.
 pub fn count_words(text: &str) -> usize {
-    text.split_whitespace()
+    images::without_images(text)
+        .split_whitespace()
         .filter(|w| w.chars().any(char::is_alphanumeric))
         .count()
 }
@@ -365,8 +368,9 @@ impl Book {
     }
 
     /// Writes the export to `destination`, which must be outside the book so it
-    /// cannot replace the book's own files.
-    pub fn export_markdown(&self, destination: &Path) -> Result<()> {
+    /// cannot replace the book's own files. The images it shows are copied into an
+    /// `images` folder beside it; returns the names of any that could not be.
+    pub fn export_markdown(&self, destination: &Path) -> Result<Vec<String>> {
         let parent = destination
             .parent()
             .ok_or_else(|| Error::UnsafePath("choose a file name".into()))?
@@ -376,7 +380,49 @@ impl Book {
                 "save the export outside the book's folder".into(),
             ));
         }
-        write_atomic(destination, self.to_markdown()?.as_bytes())
+        let text = self.to_markdown()?;
+        let folder = parent.join(images::FOLDER);
+        let (mut copies, mut missing) = (Vec::new(), Vec::new());
+        // Every image is checked before anything is written.
+        for name in images::used_in(&text) {
+            let bytes = match images::load(&self.root, &name) {
+                Ok((bytes, _)) => bytes,
+                Err(Error::Io(m)) => return Err(Error::Io(m)),
+                Err(_) => {
+                    missing.push(name);
+                    continue;
+                }
+            };
+            let target = folder.join(&name);
+            match fs::read(&target) {
+                Ok(there) if there == bytes => {}
+                Ok(_) => {
+                    return Err(Error::Conflict(format!(
+                        "{} is a different file; export to another folder",
+                        target.display()
+                    )))
+                }
+                Err(e) if e.kind() == ErrorKind::NotFound => copies.push((target, bytes)),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        if !copies.is_empty() {
+            fs::create_dir_all(&folder)?;
+        }
+        for (target, bytes) in copies {
+            write_atomic(&target, &bytes)?;
+        }
+        write_atomic(destination, text.as_bytes())?;
+        Ok(missing)
+    }
+
+    /// Copies an image into the book and returns its name there.
+    pub fn add_image(&self, source: &Path) -> Result<String> {
+        images::add(&self.root, source)
+    }
+
+    pub fn image(&self, name: &str) -> Result<(Vec<u8>, &'static str)> {
+        images::load(&self.root, name)
     }
 
     pub fn back_up(&self) -> Result<PathBuf> {

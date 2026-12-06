@@ -8,7 +8,7 @@ import { History } from "./components/History";
 import { closeMenu, Menu } from "./components/Menu";
 import { PrintBook } from "./components/PrintBook";
 import { Sidebar } from "./components/Sidebar";
-import { Preview } from "./preview/Preview";
+import { Preview, type PreviewHandle } from "./preview/Preview";
 import { countWords } from "./session/words";
 import { NOTES } from "./store/BookStore";
 import { setView, useView, zoom, type Mode } from "./view";
@@ -20,6 +20,7 @@ export default function App() {
   const { book, chapters, autosave, notice, info, backupError, find } = app.useApp();
   const session = useSyncExternalStore(app.session.subscribe, app.session.snapshot);
   const editor = useRef<EditorHandle>(null);
+  const preview = useRef<PreviewHandle>(null);
   const [text, setText] = useState("");
   const [history, setHistory] = useState({ undo: false, redo: false });
   const words = useMemo(() => countWords(text), [text]);
@@ -39,6 +40,23 @@ export default function App() {
     if (useView.getState().mode === "read") setView({ mode: "write" });
     requestAnimationFrame(() => editor.current?.reveal(find.text));
   }, [find]);
+
+  // In Split view the preview follows the editor, never the other way round,
+  // so it can still be scrolled on its own.
+  const followScroll = () => {
+    if (useView.getState().mode !== "split" || !editor.current) return;
+    const { line, at } = editor.current.scrollPlace();
+    preview.current?.follow(line, at);
+  };
+  const followCursor = () => {
+    if (useView.getState().mode !== "split") return;
+    const line = editor.current?.cursorLine() ?? null;
+    if (line !== null) preview.current?.reveal(line);
+    else followScroll();
+  };
+  // Waits for the editor to have laid itself out.
+  const followSoon = () => void requestAnimationFrame(followCursor);
+  useEffect(followSoon, [mode]);
 
   // Recount shortly after typing pauses, not on every key.
   const recount = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -146,6 +164,13 @@ export default function App() {
                   <>
                     <button aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.undo} onClick={() => editor.current?.undo()}>↶</button>
                     <button aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!history.redo} onClick={() => editor.current?.redo()}>↷</button>
+                    <button className="icon" aria-label="Insert image" title="Insert image…" onClick={() => app.insertImage((markdown) => editor.current?.insertBlock(markdown))}>
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
+                        <circle cx="5.5" cy="6" r="1.2" />
+                        <path d="m2 12 4-4 3 3 2-2 3 3" />
+                      </svg>
+                    </button>
                   </>
                 )}
                 <span className="muted">{words.toLocaleString()} words</span>
@@ -193,11 +218,16 @@ export default function App() {
               generation={session.generation}
               onEdit={onEdit}
               onHistory={(undo, redo) => setHistory({ undo, redo })}
+              onScroll={followScroll}
+              onCursor={followSoon}
             />
           </div>
           {heading && mode !== "write" && (
             <Preview
+              ref={preview}
+              onRender={followSoon}
               key={session.generation}
+              bookPath={book.path}
               bookTitle={book.title}
               heading={heading}
               text={text}

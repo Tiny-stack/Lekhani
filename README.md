@@ -96,6 +96,24 @@ To make a release:
 
 The installers are not signed, so Windows and macOS will warn people who open them.
 
+## Split view
+
+The preview follows the editor as you write and scroll. You can also scroll the
+preview by itself; it returns to your place when you next type or scroll the
+editor.
+
+## Images
+
+Use the picture button in the toolbar (shown in Write and Split modes). Give a
+description and, if you like, a title, which appears as a caption. The file is
+copied into the book's `images/` folder and this line is added to the chapter:
+
+    ![description](images/name.png "Title")
+
+PNG, JPEG, WebP and GIF files up to 20 MB are accepted. Removing the line leaves
+the file in `images/`. Markdown export copies the images used into an `images/`
+folder beside the exported file.
+
 ## Keyboard shortcuts
 
 | Keys | Action |
@@ -113,8 +131,11 @@ On macOS, use Cmd in place of Ctrl (not tried).
 ## Backups
 
 Each book keeps zip files in its `backups/` folder, made when it is opened, every
-15 minutes and on closing, if anything changed. To restore one, unzip it into an
-empty folder and open that folder in Lekhani.
+15 minutes and on closing, if anything changed. Images are not repeated in every
+zip: one copy of each is kept in `backups/images/`.
+
+To restore, unzip a backup into an empty folder, copy `backups/images/` into that
+folder as `images/`, and open it in Lekhani.
 
 These are on the same drive as the book. Copy the book folder elsewhere to guard
 against drive failure.

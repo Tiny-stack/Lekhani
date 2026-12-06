@@ -48,6 +48,26 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | W7 | Spell check | S |
 | W8 | Typewriter scrolling | L |
 | W9 | Zoom the whole window in and out (50% to 200%) by keyboard, mouse wheel and on screen, with reset; remembered between sessions | M |
+| W10 | In Split mode, the preview follows the editor while writing and scrolling; scrolling the preview does not move the editor | M |
+
+### Images
+
+| ID | Requirement | Priority |
+|---|---|---|
+| I1 | Insert an image from a file, with a description and an optional title shown as a caption | M |
+| I2 | Copy inserted images into the book's `images/` folder; accept PNG, JPEG, WebP and GIF up to 20 MB | M |
+| I3 | Show images and captions in preview, print and PDF | M |
+| I4 | Markdown export copies the images used into an `images/` folder beside the exported file | M |
+| I5 | Backups include images, keeping one copy of each in `backups/images/` instead of repeating them in every zip | M |
+| I6 | Paste and drag and drop images; resize and align them | S |
+| I7 | Include images in EPUB and DOCX export | S |
+| I8 | Remove unused images on request; number figures automatically | L |
+
+- An image is written in the chapter as `![description](images/name.png "Title")`.
+- Image lines do not count as words.
+- SVG is not accepted, because it can carry scripts.
+- Images are never deleted automatically, since an earlier version of a chapter may use them.
+- I7 depends on E3.
 
 ### Search and revision
 
@@ -80,6 +100,30 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | E6 | Import existing Markdown files as chapters | S |
 | E7 | Sync between devices | L |
 | E8 | Optional encryption | L |
+
+### Read aloud (text to speech)
+
+Reads selected text using a speech service that the writer configures, starting with the writer's own local Kokoro server.
+
+| ID | Requirement | Priority |
+|---|---|---|
+| T1 | Select text, right-click and choose **Read aloud**; pause, previous, next and stop | L |
+| T2 | Send one sentence per request, cutting sentences over about 300 characters, and fetch two ahead while one plays; Markdown symbols and image lines are not read | L |
+| T3 | Connect to the local Kokoro server: URL (default `http://127.0.0.1:8000`), voice from `GET /voices`, speed; audio from `POST /tts` with `{text, voice}`, returned as WAV | L |
+| T4 | Off by default, with a clear notice of where the text is sent; a server on the writer's own computer keeps it offline | L |
+| T5 | Keep any API key in the system keychain, and no speech settings in the book folder | L |
+| T6 | Other services: an OpenAI-compatible speech API, or a custom request (URL, headers, a body containing `{{text}}`, and where the audio is in the reply) | L |
+| T7 | Highlight the sentence being read, and read from a chosen point to the end of the chapter | L |
+| T8 | Show the character count before reading long selections, and reuse audio already fetched | L |
+| T9 | Save the audio to a file, for audiobook drafts | L |
+
+- Build order: first test audio playback in the Linux webview; then T1 to T5; then T6 to T8; T9 last.
+- Rust makes the requests, so the page stays blocked from the internet. HTTPS is required except for a server on the same computer.
+- Linux playback depends on installed media plugins, and the AppImage may need to bundle them. Playing audio from Rust is the fallback.
+- A custom right-click menu must keep Cut, Copy and Paste, and should appear only when text is selected, so spelling suggestions stay available.
+- Services needing multi-step sign-in or live streaming would need their own adapters.
+- The writer's "Kokoro Read Aloud" browser extension (the `tts` project) already does sentence splitting, the playback queue and highlighting; port these.
+- The local server is currently set up for English only.
 
 ### AI agents
 
@@ -169,8 +213,15 @@ export interface BookStore {
 
   search(query: string): Promise<SearchHit[]>;
 
-  /** Asks where to save. Resolves to the path, or null if cancelled. */
-  exportMarkdown(): Promise<string | null>;
+  /** Asks for an image file. Resolves to its file name, or null if cancelled. */
+  chooseImage(): Promise<string | null>;
+  /** Copies the chosen file into the book. Resolves to its name in `images`. */
+  addImage(): Promise<string>;
+  /** The address from which the page can load an image in the open book. */
+  imageUrl(bookPath: string, name: string): string;
+
+  /** Asks where to save. Resolves to null if cancelled. */
+  exportMarkdown(): Promise<Exported | null>;
   /** Opens the system print dialog for the page. */
   print(): Promise<void>;
   /** Resolves to the path of the backup holding the current book. */
@@ -186,9 +237,10 @@ MyBook/
   chapters/<id>.md
   notes/<id>.md
   trash/
+  images/            pictures used in chapters and notes
   .app/index.db      search index (can be rebuilt)
   .app/history.db    version history
-  backups/
+  backups/           zip files, and one copy of each image in backups/images/
 ```
 
 - Each chapter has a permanent ID. Numbers are calculated from its position, never stored.
@@ -211,12 +263,13 @@ MyBook/
 |---|---|---|
 | 1 | Skeleton | Tauri app builds on all three desktop systems |
 | 2 | Chapters and editor | F1 to F7, W4 and W5 work |
-| 3 | Preview and modes | W1 to W3, W6 and W9 work |
+| 3 | Preview and modes | W1 to W3, W6, W9 and W10 work |
 | 4 | Search, history, notes | R1, R2 and N1 work |
-| 5 | First release | E1, E2 and E5 work; targets in section 4 measured; installers built |
+| 5 | First release | E1, E2, E5 and I1 to I5 work; targets in section 4 measured; installers built |
 | 6 | Follow-up | S priority items |
 | 7 | Later | Mobile, sync and other L priority items |
 | 8 | AI agents | A1 and A2 first, then A3 with A4 to A6; A7 if wanted |
+| 9 | Read aloud | Playback test passes, then T1 to T5; T6 to T9 if wanted |
 
 ## 10. Risks
 
@@ -228,3 +281,5 @@ MyBook/
 | Installer signing and notarisation | Plan certificates before the first release |
 | An agent damages or rewrites text | Version saved before changes (A4); agents use the MCP server instead of editing `book.json` |
 | Manuscript privacy with AI providers | Opt-in only (A5); writing features stay fully offline |
+| Manuscript privacy with speech services | Opt-in only (T4); a server on the writer's own computer is supported |
+| Audio does not play in the Linux webview | Test before building; play from Rust if needed |

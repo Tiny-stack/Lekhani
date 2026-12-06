@@ -1,12 +1,12 @@
 import { useMemo } from "react";
-import { useApp } from "../app";
+import { imageUrl, useApp } from "../app";
 import { renderMarkdown } from "../preview/render";
 
 /** The whole book, hidden on screen and shown only on paper. */
 export function PrintBook() {
   const book = useApp((s) => s.printing);
   const chapters = useMemo(
-    () => book?.chapters.map((c) => ({ heading: c.heading, html: renderMarkdown(c.text) })),
+    () => book?.chapters.map((c) => ({ heading: c.heading, html: renderMarkdown(c.text, (name) => imageUrl(book.path, name)) })),
     [book],
   );
   if (!book) return null;

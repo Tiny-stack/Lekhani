@@ -51,6 +51,13 @@ pub fn inside(root: &Path, folder: &str, name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// A short fingerprint of some bytes.
+pub fn revision_of(bytes: &[u8]) -> String {
+    let mut hasher = DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
 /// Identifies a version of a text, to detect edits made by other programs.
 pub fn revision(text: &str) -> String {
     let mut hasher = DefaultHasher::new();

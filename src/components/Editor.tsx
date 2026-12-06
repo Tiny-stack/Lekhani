@@ -9,6 +9,12 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 export interface EditorHandle {
   undo(): void;
   redo(): void;
+  /** Puts `block` in a paragraph of its own after the cursor's line. */
+  insertBlock(block: string): void;
+  /** The source line (from 0, with a fraction) at the cursor; null if out of sight. */
+  cursorLine(): number | null;
+  /** How far through its scrolling the editor is (0 to 1), and the line that far down it. */
+  scrollPlace(): { line: number; at: number };
   /** Selects the first occurrence of `text`, ignoring case. */
   reveal(text: string): void;
 }
@@ -19,6 +25,9 @@ interface Props {
   generation: number;
   onEdit(getText: () => string): void;
   onHistory(canUndo: boolean, canRedo: boolean): void;
+  onScroll(): void;
+  /** The cursor moved without the text changing. */
+  onCursor(): void;
 }
 
 const highlight = HighlightStyle.define([
@@ -29,6 +38,13 @@ const highlight = HighlightStyle.define([
   { tag: [tags.processingInstruction, tags.url, tags.quote], color: "var(--muted)" },
 ]);
 
+/** The source line at `height` in the document, counted from 0, with a fraction. */
+function lineAt(view: EditorView, height: number) {
+  const block = view.lineBlockAtHeight(height);
+  const part = Math.min(Math.max((height - block.top) / block.height, 0), 1);
+  return view.state.doc.lineAt(block.from).number - 1 + part;
+}
+
 /** One CodeMirror view for the whole app; chapters are swapped into it. */
 export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref) {
   const host = useRef<HTMLDivElement>(null);
@@ -38,6 +54,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
 
   useEffect(() => {
     view.current = new EditorView({ parent: host.current! });
+    view.current.scrollDOM.addEventListener("scroll", () => latest.current.onScroll(), { passive: true });
     return () => view.current!.destroy();
   }, []);
 
@@ -59,7 +76,10 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
           EditorView.contentAttributes.of({ "aria-label": "Chapter text", spellcheck: "true" }),
           placeholder("Start writing…"),
           EditorView.updateListener.of((update) => {
-            if (!update.docChanged) return;
+            if (!update.docChanged) {
+              if (update.selectionSet) latest.current.onCursor();
+              return;
+            }
             const { state } = update;
             latest.current.onEdit(() => state.sliceDoc());
             latest.current.onHistory(undoDepth(state) > 0, redoDepth(state) > 0);
@@ -73,6 +93,22 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
   }, [props.generation]);
 
   useImperativeHandle(ref, () => ({
+    cursorLine: () => {
+      const editor = view.current!;
+      const { head } = editor.state.selection.main;
+      const cursor = editor.coordsAtPos(head);
+      const seen = editor.scrollDOM.getBoundingClientRect();
+      if (!cursor || cursor.bottom < seen.top || cursor.top > seen.bottom) return null;
+      return lineAt(editor, cursor.bottom - editor.documentTop);
+    },
+    scrollPlace: () => {
+      const editor = view.current!;
+      const { scrollTop, scrollHeight, clientHeight } = editor.scrollDOM;
+      const room = scrollHeight - clientHeight;
+      const at = room > 0 ? Math.min(scrollTop / room, 1) : 0;
+      const top = editor.scrollDOM.getBoundingClientRect().top;
+      return { line: lineAt(editor, top + at * clientHeight - editor.documentTop), at };
+    },
     reveal: (text: string) => {
       const editor = view.current!;
       const at = editor.state.doc.toString().toLowerCase().indexOf(text.toLowerCase());
@@ -80,6 +116,25 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
       editor.dispatch({
         selection: { anchor: at, head: at + text.length },
         effects: EditorView.scrollIntoView(at, { y: "center" }),
+      });
+      editor.focus();
+    },
+    insertBlock: (block: string) => {
+      const editor = view.current!;
+      const { doc, selection, lineBreak } = editor.state;
+      const line = doc.lineAt(selection.main.head);
+      const filled = (n: number) => n >= 1 && n <= doc.lines && doc.line(n).text.trim() !== "";
+      const empty = line.text.trim() === "";
+      const before = empty ? (filled(line.number - 1) ? ["", ""] : [""]) : [line.text, "", ""];
+      // The cursor goes to an empty paragraph below, ready for more writing.
+      const start = [before.join(lineBreak) + block, "", ""].join(lineBreak);
+      const end = filled(line.number + 1) ? lineBreak : "";
+      editor.dispatch({
+        changes: { from: line.from, to: line.to, insert: editor.state.toText(start + end) },
+        // A line break is one position in the editor, however it is written.
+        selection: { anchor: line.from + editor.state.toText(start).length },
+        scrollIntoView: true,
+        userEvent: "input",
       });
       editor.focus();
     },

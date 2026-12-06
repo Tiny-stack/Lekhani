@@ -293,6 +293,33 @@ fn large_book_timings() {
     time("save a chapter", &|| write(&book, &ids[0], &format!("{chapter} more")));
     time("first search", &|| drop(book.search("billions").unwrap()));
     time("next search", &|| drop(book.search("simulation").unwrap()));
-    time("export", &|| book.export_markdown(&dir.path().join("all.md")).unwrap());
+    time("export", &|| {
+        book.export_markdown(&dir.path().join("all.md")).unwrap();
+    });
     time("backup", &|| drop(book.back_up().unwrap()));
+}
+
+#[test]
+fn images_are_not_words_and_travel_with_an_export() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let book = Book::create(&dir.path().join("book"), "Mine").unwrap();
+    let source = dir.path().join("Sun.png");
+    std::fs::write(&source, b"\x89PNG\r\n\x1a\nsun").unwrap();
+    let name = book.add_image(&source).unwrap();
+    let id = book.create_chapter("One", None).unwrap();
+    let rev = book.read_chapter(&id).unwrap().revision;
+    let text = format!("Two words\n\n![A star](images/{name} \"Figure 1\")\n\n![gone](images/no.png)");
+    book.save_chapter(&id, &text, &rev).unwrap();
+    assert_eq!(book.list_chapters().unwrap()[0].words, 2);
+
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    assert_eq!(book.export_markdown(&out.join("a.md")).unwrap(), ["no.png"]);
+    let copy = out.join("images").join(&name);
+    assert_eq!(std::fs::read(&copy).unwrap(), book.image(&name).unwrap().0);
+    // Exporting again is fine; someone else's file is never replaced.
+    book.export_markdown(&out.join("a.md")).unwrap();
+    std::fs::write(&copy, "other").unwrap();
+    assert!(book.export_markdown(&out.join("b.md")).is_err());
+    assert!(!out.join("b.md").exists());
 }

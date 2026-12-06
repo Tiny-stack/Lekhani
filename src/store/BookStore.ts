@@ -52,6 +52,12 @@ export const NOTES = [
   { id: "todo", title: "To do" },
 ] as const;
 
+export interface Exported {
+  path: string;
+  /** Images the book shows that could not be copied. */
+  missing: string[];
+}
+
 export interface StoreError {
   kind: "io" | "invalidBook" | "notFound" | "unsafePath" | "conflict" | "invalid";
   message: string;
@@ -86,8 +92,15 @@ export interface BookStore {
 
   search(query: string): Promise<SearchHit[]>;
 
-  /** Asks where to save. Resolves to the path, or null if cancelled. */
-  exportMarkdown(): Promise<string | null>;
+  /** Asks for an image file. Resolves to its file name, or null if cancelled. */
+  chooseImage(): Promise<string | null>;
+  /** Copies the chosen file into the book. Resolves to its name in `images`. */
+  addImage(): Promise<string>;
+  /** The address from which the page can load an image in the open book. */
+  imageUrl(bookPath: string, name: string): string;
+
+  /** Asks where to save. Resolves to null if cancelled. */
+  exportMarkdown(): Promise<Exported | null>;
   /** Opens the system print dialog for the page. */
   print(): Promise<void>;
   /** Resolves to the path of the backup holding the current book. */

@@ -1,5 +1,6 @@
 //! Local backups: zip files in the book's `backups` folder. Unzipping one into an
-//! empty folder gives a book that can be opened.
+//! empty folder gives a book that can be opened. Images do not change, so rather
+//! than repeat them in every zip, one copy of each is kept in `backups/images`.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
@@ -15,7 +16,8 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 use crate::error::{Error, Result};
-use crate::files::inside;
+use crate::files::{inside, revision_of, write_atomic};
+use crate::images;
 
 const PREFIX: &str = "backup-";
 const STAMP: &str = "%Y%m%d-%H%M%S";
@@ -57,6 +59,41 @@ fn collect(root: &Path) -> Result<Vec<(String, Vec<u8>)>> {
         files.push((".app/history.db".into(), snapshot(&history)?));
     }
     Ok(files)
+}
+
+/// Brings `backups/images` up to date. Nothing there is ever deleted: a copy that
+/// differs from the book's image is renamed before the new one is written.
+fn copy_images(root: &Path, backups: &Path) -> Result<()> {
+    let source = inside(root, images::FOLDER, "")?;
+    let target = inside(backups, images::FOLDER, "")?;
+    for entry in fs::read_dir(source)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || !entry.file_type()?.is_file() {
+            continue;
+        }
+        let from = inside(root, images::FOLDER, &name)?;
+        let to = inside(backups, images::FOLDER, &name)?;
+        let new = entry.metadata()?;
+        let old = fs::metadata(&to).ok();
+        // Spares reading every image each time.
+        if old.as_ref().is_some_and(|old| {
+            old.len() == new.len() && old.modified().ok() >= new.modified().ok()
+        }) {
+            continue;
+        }
+        let bytes = fs::read(from)?;
+        fs::create_dir_all(&target)?;
+        if old.is_some() {
+            let there = fs::read(&to)?;
+            if there != bytes {
+                let aside = format!("replaced-{}-{name}", revision_of(&there));
+                fs::rename(&to, inside(backups, images::FOLDER, &aside)?)?;
+            }
+        }
+        write_atomic(&to, &bytes)?;
+    }
+    Ok(())
 }
 
 /// A consistent copy of the database, or its raw bytes if SQLite cannot read it.
@@ -106,6 +143,7 @@ pub fn back_up(root: &Path) -> Result<PathBuf> {
 fn back_up_at(root: &Path, now: NaiveDateTime) -> Result<PathBuf> {
     let folder = inside(root, "backups", "")?;
     fs::create_dir_all(&folder)?;
+    copy_images(root, &folder)?;
     let files = collect(root)?;
     let digest = digest(&files);
     if let Some((_, newest)) = existing(&folder)?.first() {
@@ -190,6 +228,30 @@ mod tests {
         assert_eq!(again.read_chapter(&id).unwrap().text, "second");
         let version = again.list_versions(&id).unwrap()[0].id;
         assert_eq!(again.read_version(&id, version).unwrap(), "first");
+    }
+
+    #[test]
+    fn keeps_one_copy_of_each_image() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().join("book");
+        let book = Book::create(&root, "Mine").unwrap();
+        let image = root.join("images/a.png");
+        fs::write(&image, "one").unwrap();
+        let zip = back_up_at(&root, at(0, 0)).unwrap();
+        let copy = root.join("backups/images/a.png");
+        assert_eq!(fs::read(&copy).unwrap(), b"one");
+        let names = ZipArchive::new(fs::File::open(zip).unwrap()).unwrap();
+        assert!(names.file_names().all(|n| !n.unwrap().starts_with("images/")));
+
+        // Removed from the book: the copy stays. Changed: both are kept.
+        fs::remove_file(&image).unwrap();
+        book.rename("Two").unwrap();
+        back_up_at(&root, at(0, 1)).unwrap();
+        assert!(copy.exists());
+        fs::write(&image, "changed").unwrap();
+        back_up_at(&root, at(0, 2)).unwrap();
+        assert_eq!(fs::read(&copy).unwrap(), b"changed");
+        assert_eq!(fs::read_dir(root.join("backups/images")).unwrap().count(), 2);
     }
 
     #[test]

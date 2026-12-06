@@ -1,15 +1,18 @@
 //! Thin layer between the UI and the core. The UI passes a folder only when
 //! creating or opening a book; everything else is addressed by chapter id.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use tauri::{AppHandle, State, WebviewWindow};
+use serde::Serialize;
+use tauri::http::{Response, StatusCode};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::book::{Book, BookInfo, ChapterMeta, ChapterText, Saved, TrashedMeta};
 use crate::error::{Error, Result};
 use crate::history::Version;
+use crate::images;
 use crate::search::SearchHit;
 
 #[derive(Default)]
@@ -30,6 +33,18 @@ impl OpenBook {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(book);
         Ok(info)
     }
+}
+
+/// The image picked in the native dialog and not yet added. Keeping it here means
+/// the page never names a file outside the book.
+#[derive(Default)]
+pub struct ChosenImage(Mutex<Option<PathBuf>>);
+
+#[derive(Serialize)]
+pub struct Exported {
+    path: String,
+    /// Images the book shows that could not be copied.
+    missing: Vec<String>,
 }
 
 #[tauri::command]
@@ -144,7 +159,10 @@ pub fn search(state: State<OpenBook>, query: String) -> Result<Vec<SearchHit>> {
 /// The destination comes from a native dialog, never from the page.
 /// Resolves to `None` if the writer cancels.
 #[tauri::command]
-pub async fn export_markdown(app: AppHandle, state: State<'_, OpenBook>) -> Result<Option<String>> {
+pub async fn export_markdown(
+    app: AppHandle,
+    state: State<'_, OpenBook>,
+) -> Result<Option<Exported>> {
     let title = state.with(Book::info)?.title;
     let chosen = app
         .dialog()
@@ -159,8 +177,67 @@ pub async fn export_markdown(app: AppHandle, state: State<'_, OpenBook>) -> Resu
     let path = chosen
         .into_path()
         .map_err(|e| Error::Invalid(e.to_string()))?;
-    state.with(|b| b.export_markdown(&path))?;
-    Ok(Some(path.display().to_string()))
+    let missing = state.with(|b| b.export_markdown(&path))?;
+    Ok(Some(Exported {
+        path: path.display().to_string(),
+        missing,
+    }))
+}
+
+/// Asks for an image file. Resolves to its file name, or `None` if cancelled.
+#[tauri::command]
+pub async fn choose_image(
+    app: AppHandle,
+    chosen: State<'_, ChosenImage>,
+) -> Result<Option<String>> {
+    let picked = app
+        .dialog()
+        .file()
+        .set_title("Insert an image")
+        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif"])
+        .blocking_pick_file();
+    let Some(picked) = picked else {
+        return Ok(None);
+    };
+    let path = picked
+        .into_path()
+        .map_err(|e| Error::Invalid(e.to_string()))?;
+    // Say now if it cannot be used, before the writer describes it.
+    images::check(&path)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    *chosen.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(path);
+    Ok(Some(name))
+}
+
+/// Copies the chosen image into the book and resolves to its name there.
+#[tauri::command]
+pub fn add_image(state: State<OpenBook>, chosen: State<ChosenImage>) -> Result<String> {
+    let path = chosen
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+        .ok_or_else(|| Error::Invalid("choose an image first".into()))?;
+    state.with(|b| b.add_image(&path))
+}
+
+/// Answers `bookimg:` requests from the preview with images of the open book.
+pub fn serve_image(app: &AppHandle, url_path: &str) -> Response<Vec<u8>> {
+    let image = percent_encoding::percent_decode_str(url_path.trim_start_matches('/'))
+        .decode_utf8()
+        .map_err(|e| Error::Invalid(e.to_string()))
+        .and_then(|name| app.state::<OpenBook>().with(|b| b.image(&name)));
+    match image {
+        Ok((bytes, mime)) => Response::builder()
+            .header("Content-Type", mime)
+            .header("X-Content-Type-Options", "nosniff")
+            .header("Cache-Control", "max-age=60")
+            .body(bytes),
+        Err(_) => Response::builder()
+            .status(StatusCode::NOT_FOUND)
+            .body(Vec::new()),
+    }
+    .unwrap_or_default()
 }
 
 /// Opens the system print dialog, which can also save a PDF.

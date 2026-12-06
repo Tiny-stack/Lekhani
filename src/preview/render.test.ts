@@ -1,22 +1,63 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
+import { countWords } from "../session/words";
+import { describe as describeFile, imageMarkdown } from "./images";
 import { renderMarkdown } from "./render";
+
+const render = (source: string) => renderMarkdown(source, (name) => `bookimg://${name}`);
 
 describe("renderMarkdown", () => {
   it("renders Markdown", () => {
-    expect(renderMarkdown("# Title\n\n*a* **b**")).toContain("<h1>Title</h1>");
+    expect(render("# Title\n\n*a* **b**")).toMatch(/<h1[^>]*>Title<\/h1>/);
   });
 
   it("removes anything that could run or restyle the app", () => {
-    const html = renderMarkdown(
+    const html = render(
       '<script>alert(1)</script>\n\n<img src="x" onerror="alert(1)">\n\n<style>body{}</style>\n\n<a href="javascript:alert(1)">x</a>\n\n<p style="position:fixed" id="root">y</p>\n\n<form><input></form>',
     );
     expect(html).not.toMatch(/<script|onerror|<style|javascript:|style=|id=|<form|<input/);
   });
 
   it("marks stage directions only", () => {
-    expect(renderMarkdown("*(That evening. A table.)*")).toContain('class="direction"');
-    expect(renderMarkdown("*(one)* and *(two)*")).not.toContain("direction");
-    expect(renderMarkdown("Plain (aside).")).not.toContain("direction");
+    expect(render("*(That evening. A table.)*")).toContain('class="direction"');
+    expect(render("*(one)* and *(two)*")).not.toContain("direction");
+    expect(render("Plain (aside).")).not.toContain("direction");
+  });
+});
+
+describe("source lines", () => {
+  it("marks blocks, captioned images included", () => {
+    const box = document.createElement("div");
+    box.innerHTML = render('# A\n\n- one\n- two\n\n![x](images/a.png "t")');
+    const lines = (selector: string) => box.querySelector<HTMLElement>(selector)!.dataset.line;
+    expect([lines("h1"), lines("li + li"), lines("figure")]).toEqual(["0", "3", "5"]);
+  });
+});
+
+describe("images", () => {
+  it("shows a titled image from the book with its caption", () => {
+    const line = imageMarkdown("sun.png", " A [bright] *sun* ", 'Fig 1: "Dawn"');
+    const box = document.createElement("div");
+    box.innerHTML = render(line);
+    const image = box.querySelector("figure img")!;
+    expect(image.getAttribute("src")).toBe("bookimg://sun.png");
+    expect(image.getAttribute("alt")).toBe("A [bright] *sun*");
+    expect(box.querySelector("figcaption")!.textContent).toBe('Fig 1: "Dawn"');
+    expect(countWords(`Two words\n\n${line}`)).toBe(2);
+  });
+
+  it("adds no caption without a title or beside text", () => {
+    expect(render(imageMarkdown("a.png", "x", ""))).not.toContain("figure");
+    expect(render('See ![x](images/a.png "t") here')).not.toContain("figure");
+  });
+
+  it("only rewrites files directly in the images folder", () => {
+    for (const src of ["images/../book.json", "images/%2e%2e%2fbook.json", "https://e.com/a.png", "%"]) {
+      expect(render(`<img src="${src}" srcset="b.png 2x">`)).not.toMatch(/bookimg|srcset/);
+    }
+  });
+
+  it("suggests a description from the file name", () => {
+    expect(describeFile("solar_system-map.final.png")).toBe("solar system map.final");
   });
 });
