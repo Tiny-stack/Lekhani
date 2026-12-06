@@ -14,6 +14,8 @@ use crate::error::{Error, Result};
 use crate::files::{inside, revision, write_atomic};
 use crate::history::{History, Source, Version};
 use crate::images;
+use crate::epub;
+use self::parts::part_heading;
 use crate::import;
 use crate::progress::{self, Progress, Summary};
 use crate::replace::{self, Found};
@@ -70,6 +72,9 @@ struct Entry {
     status: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     synopsis: String,
+    /// The id of the part this chapter is in; empty before the first part.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    part: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,6 +96,21 @@ struct Manifest {
     settings: Settings,
     chapters: Vec<Entry>,
     trash: Vec<Trashed>,
+    /// In book order. Chapters are kept in the order of their parts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    parts: Vec<Part>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Part {
+    id: String,
+    title: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PartMeta {
+    pub id: String,
+    pub title: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -118,6 +138,8 @@ pub struct ChapterMeta {
     pub words: usize,
     /// True when the chapter's file cannot be found.
     pub missing: bool,
+    /// The id of this chapter's part; empty before the first part.
+    pub part: String,
     /// "idea", "draft", "revising", "final", or empty.
     pub status: String,
     pub synopsis: String,
@@ -179,12 +201,36 @@ fn check_id(id: &str) -> Result<()> {
     }
 }
 
-/// Index at which to insert so that the item follows `after`; `None` means first.
-fn slot_after(chapters: &[Entry], after: Option<&str>) -> Result<usize> {
-    match after {
-        None => Ok(0),
-        Some(id) => Ok(position(chapters, id)? + 1),
+/// Chapters sort by this: those before the first part, then each part in turn.
+fn rank(parts: &[Part], part: &str) -> usize {
+    if part.is_empty() {
+        0
+    } else {
+        1 + parts.iter().position(|p| p.id == part).unwrap_or(0)
     }
+}
+
+/// Puts `entry` after `after`: a chapter, a part (so it becomes that part's first
+/// chapter), or `None` for the very start. It joins the part it lands in.
+fn place(m: &mut Manifest, mut entry: Entry, after: Option<&str>) -> Result<()> {
+    let at = match after {
+        None => {
+            entry.part = String::new();
+            0
+        }
+        Some(id) if m.parts.iter().any(|p| p.id == id) => {
+            entry.part = id.to_string();
+            let first = rank(&m.parts, id);
+            m.chapters.iter().filter(|c| rank(&m.parts, &c.part) < first).count()
+        }
+        Some(id) => {
+            let at = position(&m.chapters, id)?;
+            entry.part = m.chapters[at].part.clone();
+            at + 1
+        }
+    };
+    m.chapters.insert(at, entry);
+    Ok(())
 }
 
 fn position(chapters: &[Entry], id: &str) -> Result<usize> {
@@ -229,6 +275,7 @@ impl Book {
             settings: Settings { chapter_start: 1, ..Settings::default() },
             chapters: Vec::new(),
             trash: Vec::new(),
+            parts: Vec::new(),
         })?;
         Ok(book)
     }
@@ -353,6 +400,7 @@ impl Book {
                     number,
                     words: text.as_deref().map_or(0, count_words),
                     missing: text.is_none(),
+                    part: c.part,
                     status: c.status,
                     synopsis: c.synopsis,
                 })
@@ -364,11 +412,10 @@ impl Book {
     pub fn create_chapter(&self, title: &str, after: Option<&str>) -> Result<String> {
         let title = clean_title(title)?;
         let mut m = self.load()?;
-        let at = slot_after(&m.chapters, after)?;
         let id = Uuid::new_v4().simple().to_string();
         // File first: an unlisted file is harmless, a listed but absent one is not.
         write_atomic(&self.file(CHAPTERS, &id)?, b"")?;
-        m.chapters.insert(at, Entry { id: id.clone(), title, ..Entry::default() });
+        place(&mut m, Entry { id: id.clone(), title, ..Entry::default() }, after)?;
         self.store(&m)?;
         Ok(id)
     }
@@ -390,7 +437,8 @@ impl Book {
                 let path = self.file(CHAPTERS, &id)?;
                 write_atomic(&path, chapter.text.as_bytes())?;
                 written.push(path);
-                m.chapters.push(Entry { id, title: clean_title(&chapter.title)?, ..Entry::default() });
+                let part = m.chapters.last().map(|c| c.part.clone()).unwrap_or_default();
+                m.chapters.push(Entry { id, title: clean_title(&chapter.title)?, part, ..Entry::default() });
             }
             self.store(&m)
         })();
@@ -553,6 +601,7 @@ impl Book {
         if !s.front.is_empty() {
             out.push_str(&format!("\n{}\n", s.front));
         }
+        let mut previous: Option<&Entry> = None;
         for (c, number) in m.chapters.iter().zip(m.settings.chapter_start..) {
             let text = self.current(&c.id).map_err(|e| match e {
                 Error::NotFound(_) => {
@@ -560,7 +609,12 @@ impl Book {
                 }
                 e => e,
             })?;
-            out.push_str(&format!("\n## Chapter {number}: {}\n", c.title));
+            let level = if m.parts.is_empty() { "##" } else { "###" };
+            if let Some(heading) = part_heading(&m, c, previous) {
+                out.push_str(&format!("\n## {heading}\n"));
+            }
+            previous = Some(c);
+            out.push_str(&format!("\n{level} Chapter {number}: {}\n", c.title));
             let text = text.trim_matches(['\n', '\r']);
             if !text.is_empty() {
                 out.push_str(&format!("\n{text}\n"));
@@ -619,6 +673,41 @@ impl Book {
     }
 
     /// Copies an image into the book and returns its name there.
+    /// The book as an EPUB file at `destination`. Returns the names of images that were missing.
+    pub fn export_epub(&self, destination: &Path) -> Result<Vec<String>> {
+        let parent = destination
+            .parent()
+            .ok_or_else(|| Error::UnsafePath("choose a file name".into()))?
+            .canonicalize()?;
+        if parent.starts_with(&self.root) {
+            return Err(Error::UnsafePath("save the export outside the book's folder".into()));
+        }
+        let m = self.load()?;
+        let mut chapters = Vec::new();
+        let mut previous: Option<&Entry> = None;
+        for (c, number) in m.chapters.iter().zip(m.settings.chapter_start..) {
+            let text = self.current(&c.id).map_err(|e| match e {
+                Error::NotFound(_) => Error::NotFound(format!("the file for chapter “{}” is missing", c.title)),
+                e => e,
+            })?;
+            let part = part_heading(&m, c, previous);
+            previous = Some(c);
+            chapters.push(epub::Chapter { heading: format!("Chapter {number}: {}", c.title), text, part });
+        }
+        let s = &m.settings;
+        let meta = epub::Meta {
+            title: m.title.clone(),
+            subtitle: s.subtitle.clone(),
+            author: s.author.clone(),
+            front: s.front.clone(),
+            cover: s.cover.clone(),
+        };
+        let modified = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
+        let (bytes, missing) = epub::build(&meta, &chapters, &|name| images::load(&self.root, name), &modified)?;
+        write_atomic(&parent.join(destination.file_name().ok_or_else(|| Error::UnsafePath("choose a file name".into()))?), &bytes)?;
+        Ok(missing)
+    }
+
     pub fn add_image(&self, source: &Path) -> Result<String> {
         images::add(&self.root, source)
     }
@@ -697,9 +786,7 @@ impl Book {
         }
         self.update(|m| {
             let entry = m.chapters.remove(position(&m.chapters, id)?);
-            let at = slot_after(&m.chapters, after)?;
-            m.chapters.insert(at, entry);
-            Ok(())
+            place(m, entry, after)
         })
     }
 
@@ -733,11 +820,13 @@ impl Book {
     pub fn restore_chapter(&self, id: &str) -> Result<()> {
         let mut m = self.load()?;
         let t = m.trash.remove(trash_position(&m.trash, id)?);
+        let part = m.chapters.last().map(|c| c.part.clone()).unwrap_or_default();
         m.chapters.push(Entry {
             id: t.id,
             title: t.title,
             status: t.status,
             synopsis: t.synopsis,
+            part,
         });
         self.relocate(id, TRASH, CHAPTERS, &m)
     }
@@ -798,14 +887,20 @@ impl Book {
                 m.format
             )));
         }
+        let mut m = m;
         let mut seen = HashSet::new();
         let ids = m.chapters.iter().map(|c| &c.id);
-        for id in ids.chain(m.trash.iter().map(|t| &t.id)) {
+        for id in ids.chain(m.trash.iter().map(|t| &t.id)).chain(m.parts.iter().map(|p| &p.id)) {
             check_id(id)?;
             if !seen.insert(id) {
                 return Err(Error::InvalidBook(format!("{MANIFEST} lists {id} twice")));
             }
         }
+        if let Some(c) = m.chapters.iter().find(|c| !c.part.is_empty() && !m.parts.iter().any(|p| p.id == c.part)) {
+            return Err(Error::InvalidBook(format!("{MANIFEST} puts chapter {} in a part that does not exist", c.id)));
+        }
+        let parts = m.parts.clone();
+        m.chapters.sort_by_key(|c| rank(&parts, &c.part)); // stable: keeps the order within a part
         Ok(m)
     }
 
@@ -822,5 +917,6 @@ impl Book {
     }
 }
 
+mod parts;
 #[cfg(test)]
 mod tests;

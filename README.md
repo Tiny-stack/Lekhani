@@ -202,3 +202,15 @@ In **History**, choose a version and press **Compare**. It appears on the left a
 ## Typewriter scrolling
 
 Tick **Typewriter scrolling** in the Aa menu to keep the line you are writing in the middle of the screen while you type or move with the arrow keys. Clicking with the mouse does not move the text. It is off by default and remembered on this computer.
+
+## Export as EPUB
+
+**Export EPUB** in the sidebar saves the book as an EPUB 3 e-book, for e-readers and reading apps. It has the cover, title page, front matter, a contents list, every chapter and the images they use. Raw HTML in your text is shown as text, and links other than web, mail and in-page links are removed. The language is set to English. Check the result in your reading app. DOCX export is not built yet.
+
+## Parts and scenes
+
+**Parts** group chapters under headings such as "Part I: The Fall". Add one at the end with **⋯ → New part…** in the sidebar, or open a chapter's **⋯** menu and choose **Start a part here…**: that chapter, and the ones after it in its part, move into the new part. Drag a chapter onto or below a heading to put it in that part (dropping on the heading makes it the part's first chapter). Each heading has its own **⋯** menu to rename it, move it up or down with its chapters, or remove the heading, which keeps the chapters. Chapters keep one running number across parts.
+
+Print, EPUB and the exported Markdown show each part's title before its first chapter, and the contents list groups the chapters. In the Markdown, parts are `##` headings and chapters `###` when a book has parts.
+
+**Scenes** are the stretches of a chapter between lines of `---` (or `***`). The **Scenes** menu above the text lists them with their first words and word counts; choose one to jump to it. **Split chapter here…** in the chapter's **⋯** menu moves the text from the cursor's line on into a new chapter after this one; the chapter's whole earlier text stays in its History.

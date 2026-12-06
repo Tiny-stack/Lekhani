@@ -1,6 +1,7 @@
 mod backup;
 mod book;
 mod commands;
+mod epub;
 mod error;
 mod files;
 mod history;
@@ -43,6 +44,12 @@ pub fn run() {
             commands::book_info,
             commands::rename_book,
             commands::set_front,
+            commands::list_parts,
+            commands::create_part,
+            commands::rename_part,
+            commands::delete_part,
+            commands::move_part,
+            commands::split_chapter,
             commands::set_goals,
             commands::record_progress,
             commands::set_chapter_start,
@@ -65,6 +72,7 @@ pub fn run() {
             commands::find_all,
             commands::replace_all,
             commands::export_markdown,
+            commands::export_epub,
             commands::print_page,
             commands::back_up,
             commands::import_chapters,

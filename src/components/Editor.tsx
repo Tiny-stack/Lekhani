@@ -16,6 +16,10 @@ export interface EditorHandle {
   cursorLine(): number | null;
   /** How far through its scrolling the editor is (0 to 1), and the line that far down it. */
   scrollPlace(): { line: number; at: number };
+  /** The line (from 0) the cursor is on, whether or not it is in sight. */
+  cursorIndex(): number;
+  /** Moves the cursor to the start of a line (from 0) and brings it to the middle of the screen. */
+  goToLine(line: number): void;
   /** Selects the first occurrence of `text`, ignoring case. */
   reveal(text: string): void;
 }
@@ -131,6 +135,16 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
       const at = room > 0 ? Math.min(scrollTop / room, 1) : 0;
       const top = editor.scrollDOM.getBoundingClientRect().top;
       return { line: lineAt(editor, top + at * clientHeight - editor.documentTop), at };
+    },
+    cursorIndex: () => {
+      const editor = view.current!;
+      return editor.state.doc.lineAt(editor.state.selection.main.head).number - 1;
+    },
+    goToLine: (line: number) => {
+      const editor = view.current!;
+      const target = editor.state.doc.line(Math.min(Math.max(line + 1, 1), editor.state.doc.lines));
+      editor.dispatch({ selection: { anchor: target.from }, effects: EditorView.scrollIntoView(target.from, { y: "start", yMargin: 80 }) });
+      editor.focus();
     },
     reveal: (text: string) => {
       const editor = view.current!;

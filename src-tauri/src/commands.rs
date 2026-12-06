@@ -74,6 +74,36 @@ pub fn set_front(
 }
 
 #[tauri::command]
+pub fn list_parts(state: State<OpenBook>) -> Result<Vec<crate::book::PartMeta>> {
+    state.with(Book::list_parts)
+}
+
+#[tauri::command]
+pub fn create_part(state: State<OpenBook>, title: String, before: Option<String>) -> Result<String> {
+    state.with(|b| b.create_part(&title, before.as_deref()))
+}
+
+#[tauri::command]
+pub fn rename_part(state: State<OpenBook>, id: String, title: String) -> Result<()> {
+    state.with(|b| b.rename_part(&id, &title))
+}
+
+#[tauri::command]
+pub fn delete_part(state: State<OpenBook>, id: String) -> Result<()> {
+    state.with(|b| b.delete_part(&id))
+}
+
+#[tauri::command]
+pub fn move_part(state: State<OpenBook>, id: String, delta: i32) -> Result<()> {
+    state.with(|b| b.move_part(&id, delta))
+}
+
+#[tauri::command]
+pub fn split_chapter(state: State<OpenBook>, id: String, at_line: usize, title: String) -> Result<String> {
+    state.with(|b| b.split_chapter(&id, at_line, &title))
+}
+
+#[tauri::command]
 pub fn set_goals(state: State<OpenBook>, daily: u32, target: u32, deadline: String) -> Result<()> {
     state.with(|b| b.set_goals(daily, target, &deadline))
 }
@@ -196,6 +226,25 @@ pub fn replace_all(
     ids: Vec<String>,
 ) -> Result<usize> {
     state.with(|b| b.replace_all(&find, &with, match_case, &ids))
+}
+
+/// Resolves to `None` if the writer cancels.
+#[tauri::command]
+pub async fn export_epub(app: AppHandle, state: State<'_, OpenBook>) -> Result<Option<Exported>> {
+    let title = state.with(Book::info)?.title;
+    let chosen = app
+        .dialog()
+        .file()
+        .set_title("Export the book as an EPUB")
+        .set_file_name(format!("{}.epub", title.replace(['/', '\\', ':'], "-")))
+        .add_filter("EPUB", &["epub"])
+        .blocking_save_file();
+    let Some(chosen) = chosen else {
+        return Ok(None);
+    };
+    let path = chosen.into_path().map_err(|e| Error::Invalid(e.to_string()))?;
+    let missing = state.with(|b| b.export_epub(&path))?;
+    Ok(Some(Exported { path: path.display().to_string(), missing }))
 }
 
 /// The destination comes from a native dialog, never from the page.

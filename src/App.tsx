@@ -12,13 +12,15 @@ import { Sidebar } from "./components/Sidebar";
 import { Preview, type PreviewHandle } from "./preview/Preview";
 import { countWords } from "./session/words";
 import { NOTES } from "./store/BookStore";
+import { flatten, itemId } from "./parts";
+import { scenes } from "./scenes";
 import { setView, useView, zoom, type Mode } from "./view";
 
 const MODES: [Mode, string][] = [["read", "Read"], ["write", "Write"], ["split", "Split"]];
 const STATUS = { saved: "Saved", unsaved: "Unsaved", saving: "Saving…", conflict: "Conflict", error: "Save failed" };
 
 export default function App() {
-  const { book, chapters, autosave, notice, info, backupError, find } = app.useApp();
+  const { book, chapters, parts, autosave, notice, info, backupError, find } = app.useApp();
   const session = useSyncExternalStore(app.session.subscribe, app.session.snapshot);
   const editor = useRef<EditorHandle>(null);
   const preview = useRef<PreviewHandle>(null);
@@ -27,6 +29,9 @@ export default function App() {
   const words = useMemo(() => countWords(text), [text]);
   const index = chapters.findIndex((c) => c.id === session.id);
   const chapter = chapters[index];
+  const flat = flatten(chapters, parts);
+  const flatIndex = flat.findIndex((i) => itemId(i) === chapter?.id);
+  const sceneList = useMemo(() => (chapter ? scenes(text) : []), [chapter, text]);
   const note = NOTES.find((n) => n.id === session.id);
   /** Heading of whatever is open, chapter or note. */
   const heading = chapter ? `Chapter ${chapter.number}: ${chapter.title}` : note?.title;
@@ -179,6 +184,17 @@ export default function App() {
                     </button>
                   </>
                 )}
+                {chapter && writing && (
+                  <Menu key={`scenes-${chapter.id}`} label="Scenes" title="The scenes of this chapter" className="scenes-menu">
+                    {sceneList.length === 0 && <p className="muted">Nothing written yet.</p>}
+                    {sceneList.map((s, i) => (
+                      <button key={s.line} onClick={(e) => { closeMenu(e); editor.current?.goToLine(s.line); }}>
+                        <span className="muted">{i + 1}.</span> {s.start} <span className="muted">{s.words.toLocaleString()}</span>
+                      </button>
+                    ))}
+                    {sceneList.length > 0 && <p className="muted hint">Scenes are split by a line of ---</p>}
+                  </Menu>
+                )}
                 <span className="muted">{words.toLocaleString()} words</span>
                 {status}
                 <label>
@@ -193,8 +209,10 @@ export default function App() {
                     <Menu key={chapter.id} label="⋯" title="More chapter actions" className="actions-menu">
                       <button onClick={(e) => { closeMenu(e); void app.renameChapter(chapter); }}>Rename…</button>
                       <button onClick={(e) => { closeMenu(e); void app.editDetails(chapter); }}>Status and synopsis…</button>
-                      <button disabled={index === 0} onClick={() => app.moveChapter(chapter.id, index - 1)}>↑ Move up</button>
-                      <button disabled={index === chapters.length - 1} onClick={() => app.moveChapter(chapter.id, index + 1)}>↓ Move down</button>
+                      <button disabled={flatIndex <= 0} onClick={() => app.stepChapter(chapter.id, -1)}>↑ Move up</button>
+                      <button disabled={flatIndex < 0 || flatIndex === flat.length - 1} onClick={() => app.stepChapter(chapter.id, 1)}>↓ Move down</button>
+                      <button onClick={(e) => { closeMenu(e); void app.addPart(chapter.id); }} title="This chapter and the ones after it in its part move into a new part">Start a part here…</button>
+                      <button onClick={(e) => { closeMenu(e); void app.splitChapter(editor.current?.cursorIndex() ?? 0); }} title="The text from the cursor's line on becomes a new chapter after this one">Split chapter here…</button>
                       <button className="danger" onClick={(e) => { closeMenu(e); void app.trashChapter(chapter.id); }}>Remove to trash</button>
                     </Menu>
                   </>

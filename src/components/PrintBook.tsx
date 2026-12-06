@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { Fragment, useMemo } from "react";
 import { imageUrl, useApp } from "../bookApp";
 import { renderMarkdown } from "../preview/render";
 
@@ -36,7 +36,8 @@ export function PrintBook() {
           <h2 className="chapter-title">Contents</h2>
           <ol>
             {book.chapters.map((c) => (
-              <li key={c.id}>
+              <li key={c.id} className={c.part ? "starts-part" : undefined}>
+                {c.part && <strong className="part-name">{c.part}</strong>}
                 <a href={`#print-${c.id}`}>{c.heading}</a>
               </li>
             ))}
@@ -44,10 +45,17 @@ export function PrintBook() {
         </section>
       )}
       {book.chapters.map((c, i) => (
-        <section key={c.id} id={`print-${c.id}`}>
-          <h2 className="chapter-title">{c.heading}</h2>
-          <div dangerouslySetInnerHTML={{ __html: html.chapters[i] }} />
-        </section>
+        <Fragment key={c.id}>
+          {c.part && (
+            <section className="part-page">
+              <h1>{c.part}</h1>
+            </section>
+          )}
+          <section id={`print-${c.id}`}>
+            <h2 className="chapter-title">{c.heading}</h2>
+            <div dangerouslySetInnerHTML={{ __html: html.chapters[i] }} />
+          </section>
+        </Fragment>
       ))}
     </div>
   );

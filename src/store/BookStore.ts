@@ -40,8 +40,15 @@ export interface ChapterMeta {
   number: number;
   words: number;
   missing: boolean;
+  /** The id of the part the chapter is in; empty before the first part. */
+  part: string;
   status: Status;
   synopsis: string;
+}
+
+export interface PartMeta {
+  id: string;
+  title: string;
 }
 
 export interface TrashedMeta {
@@ -124,7 +131,18 @@ export interface BookStore {
   saveChapter(id: string, text: string, revision: string): Promise<Saved>;
   renameChapter(id: string, title: string): Promise<void>;
   setChapterDetails(id: string, status: Status, synopsis: string): Promise<void>;
-  moveChapter(id: string, afterId: string | null): Promise<void>; // null = first
+  /** `afterId` is a chapter, a part (to become its first chapter), or null for the very start. */
+  moveChapter(id: string, afterId: string | null): Promise<void>;
+
+  listParts(): Promise<PartMeta[]>;
+  /** With a chapter in `before`, it and the chapters after it in its part move into the new part. */
+  createPart(title: string, before: string | null): Promise<string>;
+  renamePart(id: string, title: string): Promise<void>;
+  /** The heading goes; its chapters join the part before it. */
+  deletePart(id: string): Promise<void>;
+  movePart(id: string, delta: -1 | 1): Promise<void>;
+  /** Moves the lines from `atLine` (from 0) on into a new chapter after this one. */
+  splitChapter(id: string, atLine: number, title: string): Promise<string>;
 
   trashChapter(id: string): Promise<void>;
   listTrash(): Promise<TrashedMeta[]>;
@@ -152,6 +170,8 @@ export interface BookStore {
 
   /** Asks where to save. Resolves to null if cancelled. */
   exportMarkdown(): Promise<Exported | null>;
+  /** Asks where to save. Resolves to null if cancelled. */
+  exportEpub(): Promise<Exported | null>;
   /** Opens the system print dialog for the page. */
   print(): Promise<void>;
   /** Resolves to the path of the backup holding the current book. */

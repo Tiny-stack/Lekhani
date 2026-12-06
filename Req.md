@@ -32,7 +32,7 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | F5 | Rename chapters | M |
 | F6 | Remove a chapter to a trash, with restore and permanent delete | M |
 | F7 | Show word count per chapter and for the whole book | M |
-| F8 | Group chapters into parts, and split chapters into scenes | L |
+| F8 | Group chapters into parts (headings in the chapter list, numbered I, II, III; chapters keep one running number across parts and can be dragged between them), list the scenes of a chapter (split by a line of ---) with their word counts, and split a chapter in two at the cursor; parts appear in print, EPUB and the Markdown export | L |
 | F9 | Give each chapter a status (idea, draft, revising, final) and a synopsis of up to 2000 characters; the status shows as a coloured dot in the sidebar and the synopsis as a tooltip; both stay with the chapter through the trash | S |
 
 ### Writing and preview
@@ -94,7 +94,7 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 |---|---|---|
 | E1 | Export the book as one Markdown file | M |
 | E2 | Print and save as PDF, for the whole book or chosen chapters (such as 1-4, 2-6 or 1-3, 5), by the numbers shown in the sidebar | M |
-| E3 | Export EPUB and DOCX | S |
+| E3 | Export EPUB (made by the app, with the cover, title page, contents, chapters and images; no Pandoc needed) and DOCX (not yet) | S |
 | E4 | Cover image (printed as the first page), title page (title, subtitle, author), front matter (a dedication or copyright page in Markdown) and a table of contents, for print and PDF, chosen in the print dialog; the title page and front matter also start the exported Markdown. The contents list has no page numbers, because the web view cannot compute them | S |
 | E5 | Automatic local backups | M |
 | E6 | Import existing Markdown files as chapters: several at once, in natural file-name order; a first `# Heading` becomes the chapter title; all or nothing | S |

@@ -3,10 +3,11 @@
 import { join } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
+import { flatten, moved, partLabel, step } from "./parts";
 import { parseRange } from "./printRange";
 import { describe, imageMarkdown } from "./preview/images";
 import { ChapterSession, errorMessage } from "./session/ChapterSession";
-import { STATUSES, type BookInfo, type Progress, type ChapterMeta, type Found, type SearchHit, type Status, type TrashedMeta, type Version } from "./store/BookStore";
+import { STATUSES, type BookInfo, type PartMeta, type Progress, type ChapterMeta, type Found, type SearchHit, type Status, type TrashedMeta, type Version } from "./store/BookStore";
 import { tauriBookStore as store } from "./store/tauriBookStore";
 
 export const session = new ChapterSession(store);
@@ -31,6 +32,7 @@ export interface Answer {
 interface AppState {
   book: BookInfo | null;
   chapters: ChapterMeta[];
+  parts: PartMeta[];
   trash: TrashedMeta[];
   autosave: boolean;
   notice: string | null;
@@ -62,7 +64,8 @@ interface AppState {
     cover: string;
     titlePage: boolean;
     contents: boolean;
-    chapters: { id: string; heading: string; text: string }[];
+    /** `part` is the part's heading, on the first printed chapter of each part. */
+    chapters: { id: string; heading: string; text: string; part: string | null }[];
   } | null;
   backupError: string | null;
   lastBackup: Date | null;
@@ -74,6 +77,7 @@ const AUTOSAVE = "lekhani.autosave";
 export const useApp = create<AppState>(() => ({
   book: null,
   chapters: [],
+  parts: [],
   trash: [],
   autosave: localStorage.getItem(AUTOSAVE) !== "off",
   notice: null,
@@ -146,8 +150,8 @@ export async function leave(): Promise<boolean> {
 }
 
 async function refresh() {
-  const [book, chapters, trash] = await Promise.all([store.bookInfo(), store.listChapters(), store.listTrash()]);
-  set({ book, chapters, trash });
+  const [book, chapters, trash, parts] = await Promise.all([store.bookInfo(), store.listChapters(), store.listTrash(), store.listParts()]);
+  set({ book, chapters, trash, parts });
   await noteProgress(chapters.reduce((sum, c) => sum + c.words, 0));
 }
 
@@ -339,19 +343,71 @@ export const renameChapter = (chapter: ChapterMeta) =>
   });
 
 /** Moves a chapter to position `to` in the list. */
-export const moveChapter = (id: string, to: number) =>
+/** Puts a chapter after `after`: a chapter, a part heading (to be its first chapter), or null for the start. */
+export const moveChapterAfter = (id: string, after: string | null) =>
   action(async () => {
-    const before = get().chapters;
-    const moving = before.find((c) => c.id === id);
-    if (!moving || to < 0 || to >= before.length || before[to].id === id) return;
-    const order = before.filter((c) => c !== moving);
-    order.splice(to, 0, moving);
-    set({ chapters: order }); // show the new order at once
+    const { chapters, parts } = get();
+    set({ chapters: moved(chapters, parts, id, after) }); // show the new order at once
     try {
-      await store.moveChapter(id, order[to - 1]?.id ?? null);
+      await store.moveChapter(id, after);
     } finally {
       await refresh();
     }
+  });
+
+/** One place up (-1) or down (1) in the list, which may take it across a part heading. */
+export const stepChapter = (id: string, delta: -1 | 1) => {
+  const { chapters, parts } = get();
+  const move = step(flatten(chapters, parts), id, delta);
+  return move ? moveChapterAfter(id, move.after) : Promise.resolve();
+};
+
+export const addPart = (before?: string) =>
+  action(async () => {
+    const title = await askTitle(before ? "Start a part at this chapter" : "New part at the end", "", "Add");
+    if (!title) return;
+    await store.createPart(title, before ?? null);
+    await refresh();
+  });
+
+export const renamePart = (part: PartMeta) =>
+  action(async () => {
+    const title = await askTitle("Rename part", part.title, "Rename");
+    if (!title) return;
+    await store.renamePart(part.id, title);
+    await refresh();
+  });
+
+export const deletePart = (part: PartMeta) =>
+  action(async () => {
+    const answer = await ask({
+      title: `Remove the heading "${part.title}"?`,
+      message: "Its chapters are kept. They join the part before it.",
+      choices: [{ label: "Remove heading", value: "remove", danger: true }],
+    });
+    if (!answer) return;
+    await store.deletePart(part.id);
+    await refresh();
+  });
+
+export const movePart = (part: PartMeta, delta: -1 | 1) =>
+  action(async () => {
+    await store.movePart(part.id, delta);
+    await refresh();
+  });
+
+/** Splits the open chapter at the cursor's line; the text from there on becomes a new chapter after it. */
+export const splitChapter = (line: number) =>
+  action(async () => {
+    const { id } = session.state;
+    if (!id || !get().chapters.some((c) => c.id === id)) return;
+    if (!(await settled())) return;
+    const title = await askTitle("Split chapter: title of the new chapter", "", "Split");
+    if (!title) return;
+    await store.splitChapter(id, line, title);
+    await session.reload(); // the open chapter now ends earlier
+    await refresh();
+    set({ info: "Split. The whole chapter as it was is in its history." });
   });
 
 export const trashChapter = (id: string) =>
@@ -595,13 +651,16 @@ export const insertImage = (insert: (markdown: string) => void) =>
     insert(imageMarkdown(name, answer.inputs[0], answer.inputs[1]));
   });
 
-export const exportBook = () =>
+export const exportBook = () => exportAs("markdown");
+export const exportEpub = () => exportAs("epub");
+
+const exportAs = (format: "markdown" | "epub") =>
   action(async () => {
     if (!(await saveFirst())) return;
-    const exported = await store.exportMarkdown();
+    const exported = await (format === "epub" ? store.exportEpub() : store.exportMarkdown());
     if (!exported) return;
     const { path, missing } = exported;
-    if (missing.length) set({ notice: `Exported to ${path}, but these images could not be copied: ${missing.join(", ")}` });
+    if (missing.length) set({ notice: `Exported to ${path}, but these images could not be included: ${missing.join(", ")}` });
     else set({ info: `Exported to ${path}` });
   });
 
@@ -661,10 +720,14 @@ export const printBook = () =>
       message = `There are no chapters in that range. The chapters are ${first} to ${last}.`;
     }
     const chapters = [];
+    let inPart = "";
     for (const c of wanted) {
       // Reading fails for a missing file, so nothing is silently left out.
       const { text } = await store.readChapter(c.id);
-      chapters.push({ id: c.id, heading: `Chapter ${c.number}: ${c.title}`, text });
+      const at = get().parts.findIndex((p) => p.id === c.part);
+      const part = c.part && c.part !== inPart && at >= 0 ? partLabel(at + 1, get().parts[at].title) : null;
+      inPart = c.part;
+      chapters.push({ id: c.id, heading: `Chapter ${c.number}: ${c.title}`, text, part });
     }
     const { path, title, subtitle, author, front, cover } = get().book!;
     set({

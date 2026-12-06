@@ -410,3 +410,81 @@ fn goals_are_kept_and_progress_is_counted() {
     assert_eq!(s.per_day, Some(8400_usize.div_ceil(26)));
     assert!(book.record_progress("not a date", 1).is_err());
 }
+
+fn arrangement(book: &Book) -> Vec<String> {
+    let parts = book.list_parts().unwrap();
+    let mut out = Vec::new();
+    let mut shown = String::from("-");
+    for c in book.list_chapters().unwrap() {
+        if c.part != shown && !c.part.is_empty() {
+            out.push(format!("[{}]", parts.iter().find(|p| p.id == c.part).unwrap().title));
+        }
+        shown = c.part.clone();
+        out.push(c.title);
+    }
+    out
+}
+
+#[test]
+fn parts_group_chapters_and_chapters_move_between_them() {
+    let (_dir, book) = new_book();
+    let ids = add(&book, &["A", "B", "C", "D"]);
+    let two = book.create_part("Two", Some(&ids[2])).unwrap(); // C and D
+    let one = book.create_part("One", Some(&ids[0])).unwrap(); // A and B ... and the rest of its part
+    assert_eq!(arrangement(&book), ["[One]", "A", "B", "[Two]", "C", "D"]);
+    assert!(book.create_part("  ", None).is_err());
+
+    // Moving after a part makes the chapter its first; after a chapter, it joins that chapter's part.
+    book.move_chapter(&ids[0], Some(&two)).unwrap();
+    assert_eq!(arrangement(&book), ["[One]", "B", "[Two]", "A", "C", "D"]);
+    book.move_chapter(&ids[3], Some(&ids[1])).unwrap();
+    assert_eq!(arrangement(&book), ["[One]", "B", "D", "[Two]", "A", "C"]);
+    book.move_chapter(&ids[1], None).unwrap();
+    assert_eq!(arrangement(&book), ["B", "[One]", "D", "[Two]", "A", "C"]);
+    let new = book.create_chapter("E", Some(&one)).unwrap();
+    assert_eq!(arrangement(&book), ["B", "[One]", "E", "D", "[Two]", "A", "C"]);
+    let _ = new;
+
+    // A part moves with its chapters; deleting one keeps the chapters.
+    book.move_part(&two, -1).unwrap();
+    assert_eq!(arrangement(&book), ["B", "[Two]", "A", "C", "[One]", "E", "D"]);
+    book.rename_part(&one, "First").unwrap();
+    book.delete_part(&two).unwrap();
+    assert_eq!(arrangement(&book), ["B", "A", "C", "[First]", "E", "D"]);
+    assert_eq!(Book::open(&book.root).unwrap().list_parts().unwrap().len(), 1);
+
+    // New and restored chapters go to the end, in the last part.
+    book.trash_chapter(&ids[0]).unwrap();
+    book.restore_chapter(&ids[0]).unwrap();
+    assert_eq!(arrangement(&book).last().unwrap(), "A");
+    assert_eq!(book.list_chapters().unwrap().last().unwrap().part, one);
+}
+
+#[test]
+fn a_chapter_splits_in_two_and_keeps_the_old_text() {
+    let (_dir, book) = new_book();
+    let id = add(&book, &["Long"]).remove(0);
+    let saved = book.read_chapter(&id).unwrap();
+    book.save_chapter(&id, "one\ntwo\n\n---\n\nthree\nfour\n", &saved.revision).unwrap();
+    assert!(book.split_chapter(&id, 0, "x").is_err());
+    assert!(book.split_chapter(&id, 99, "x").is_err());
+    let new = book.split_chapter(&id, 5, "Second").unwrap();
+    assert_eq!(book.read_chapter(&id).unwrap().text, "one\ntwo\n\n---\n");
+    assert_eq!(book.read_chapter(&new).unwrap().text, "three\nfour\n");
+    assert_eq!(titles(&book), ["Long", "Second"]);
+    assert_eq!(book.list_versions(&id).unwrap().len(), 1);
+}
+
+#[test]
+fn parts_head_the_markdown_export() {
+    let (dir, book) = new_book();
+    let ids = add(&book, &["A", "B"]);
+    let out = dir.path().join("out.md");
+    book.export_markdown(&out).unwrap();
+    assert!(std::fs::read_to_string(&out).unwrap().contains("\n## Chapter 1: A\n"));
+    book.create_part("The Fall", Some(&ids[1])).unwrap();
+    book.export_markdown(&out).unwrap();
+    let text = std::fs::read_to_string(&out).unwrap();
+    assert!(text.contains("\n## Part I: The Fall\n\n### Chapter 2: B\n"), "{text}");
+    assert!(text.contains("\n### Chapter 1: A\n"), "{text}");
+}

@@ -25,6 +25,7 @@ pub enum Source {
     BeforeRestore,
     BeforeOverwrite,
     BeforeReplace,
+    BeforeSplit,
 }
 
 impl Source {
@@ -35,6 +36,7 @@ impl Source {
             Source::BeforeRestore => "beforeRestore",
             Source::BeforeOverwrite => "beforeOverwrite",
             Source::BeforeReplace => "beforeReplace",
+            Source::BeforeSplit => "beforeSplit",
         }
     }
 }

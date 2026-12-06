@@ -1,11 +1,32 @@
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import * as app from "../bookApp";
-import { NOTES, type ChapterMeta } from "../store/BookStore";
+import { flatten, followed, itemId, partLabel } from "../parts";
+import { NOTES, type ChapterMeta, type PartMeta } from "../store/BookStore";
 import { closeMenu, Menu } from "./Menu";
 import { Search } from "./Search";
 import { Replace } from "./Replace";
+
+function PartRow({ part, number, first, last }: { part: PartMeta; number: number; first: boolean; last: boolean }) {
+  // A heading can be dropped on, so a chapter can become the first of its part, but not dragged.
+  const sortable = useSortable({ id: part.id, disabled: { draggable: true } });
+  return (
+    <li
+      ref={sortable.setNodeRef}
+      className="part-row"
+      style={{ transform: CSS.Translate.toString(sortable.transform), transition: sortable.transition }}
+    >
+      <span className="part-title">{partLabel(number, part.title)}</span>
+      <Menu key={part.id} label="⋯" title={`Part ${number} actions`} className="actions-menu">
+        <button onClick={(e) => { closeMenu(e); void app.renamePart(part); }}>Rename…</button>
+        <button disabled={first} onClick={(e) => { closeMenu(e); void app.movePart(part, -1); }}>↑ Move up</button>
+        <button disabled={last} onClick={(e) => { closeMenu(e); void app.movePart(part, 1); }}>↓ Move down</button>
+        <button className="danger" onClick={(e) => { closeMenu(e); void app.deletePart(part); }}>Remove heading</button>
+      </Menu>
+    </li>
+  );
+}
 
 function Row({ chapter, words, current }: { chapter: ChapterMeta; words: number; current: boolean }) {
   const sortable = useSortable({ id: chapter.id });
@@ -36,13 +57,14 @@ function Row({ chapter, words, current }: { chapter: ChapterMeta; words: number;
 }
 
 export function Sidebar({ currentId, liveWords }: { currentId: string | null; liveWords: number }) {
-  const { book, chapters, trash, search, replacing, lastBackup, progress } = app.useApp();
+  const { book, chapters, parts, trash, search, replacing, lastBackup, progress } = app.useApp();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   if (!book) return null;
   const words = (c: ChapterMeta) => (c.id === currentId ? liveWords : c.words);
+  const items = flatten(chapters, parts);
   const total = chapters.reduce((sum, c) => sum + words(c), 0);
   const saved = chapters.reduce((sum, c) => sum + c.words, 0);
   // What was written today, as recorded, plus what has been typed since.
@@ -60,6 +82,7 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
         <Menu label="⋯" title="Import, open or create a book" className="actions-menu">
           <button onClick={(e) => { closeMenu(e); void app.editGoals(); }}>Writing goals…</button>
           <button onClick={(e) => { closeMenu(e); void app.editFront(); }}>Title page…</button>
+          <button onClick={(e) => { closeMenu(e); void app.addPart(); }}>New part…</button>
           <button onClick={(e) => { closeMenu(e); void app.importChapters(); }}>Import chapters…</button>
           <button onClick={(e) => { closeMenu(e); void app.openBook(); }}>Open book…</button>
           <button onClick={(e) => { closeMenu(e); void app.newBook(); }}>New book…</button>
@@ -73,14 +96,25 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
           sensors={sensors}
           collisionDetection={closestCenter}
           onDragEnd={({ active, over }) => {
-            if (over) void app.moveChapter(String(active.id), chapters.findIndex((c) => c.id === over.id));
+            if (!over || active.id === over.id) return;
+            const id = String(active.id);
+            const from = items.findIndex((i) => itemId(i) === id);
+            const to = items.findIndex((i) => itemId(i) === over.id);
+            if (from < 0 || to < 0) return;
+            // Where it lands in the list shows what it follows: a chapter, a part heading, or nothing.
+            const order = arrayMove(items, from, to);
+            void app.moveChapterAfter(id, followed(order, id, to));
           }}
         >
-          <SortableContext items={chapters.map((c) => c.id)} strategy={verticalListSortingStrategy}>
+          <SortableContext items={items.map(itemId)} strategy={verticalListSortingStrategy}>
             <ol className="chapters">
-              {chapters.map((c) => (
-                <Row key={c.id} chapter={c} words={words(c)} current={c.id === currentId} />
-              ))}
+              {items.map((item) =>
+                item.kind === "part" ? (
+                  <PartRow key={item.part.id} part={item.part} number={item.number} first={item.number === 1} last={item.number === parts.length} />
+                ) : (
+                  <Row key={item.chapter.id} chapter={item.chapter} words={words(item.chapter)} current={item.chapter.id === currentId} />
+                ),
+              )}
             </ol>
           </SortableContext>
         </DndContext>
@@ -153,6 +187,7 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
         </div>
         <div className="actions">
           <button onClick={app.exportBook} title="Export the book as one Markdown file">Export .md</button>
+          <button onClick={app.exportEpub} title="Export the book as an EPUB e-book">Export EPUB</button>
           <button onClick={app.printBook} title="Print the book, or save it as a PDF">Print / PDF</button>
           <button onClick={app.backUpNow} title="Backups are kept in the book's backups folder">Back up</button>
         </div>
