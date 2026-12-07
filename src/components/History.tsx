@@ -11,6 +11,7 @@ const SOURCES: Record<Version["source"], string> = {
   beforeReplace: "Before find and replace",
   beforeSplit: "Before a split",
   beforeExternal: "Before another program's change",
+  beforeAgent: "Before an agent's change",
 };
 
 function Pieces({ pieces, kind }: { pieces: Piece[] | null; kind: "del" | "ins" }) {

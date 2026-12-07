@@ -1,10 +1,12 @@
+import { listen as onEvent } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as app from "./bookApp";
 import { Appearance } from "./components/Appearance";
 import { ContextMenu } from "./components/ContextMenu";
+import { Comments } from "./components/Comments";
 import { Dialog } from "./components/Dialog";
-import { Editor, type EditorHandle } from "./components/Editor";
+import { Editor, type EditorHandle, type Format } from "./components/Editor";
 import { History } from "./components/History";
 import { closeMenu, Menu } from "./components/Menu";
 import { ReaderBar } from "./components/ReaderBar";
@@ -15,16 +17,30 @@ import { Preview, type PreviewHandle } from "./preview/Preview";
 import { countWords } from "./session/words";
 import { NOTES } from "./store/BookStore";
 import { findNote } from "./notesIndex";
+import { locate } from "./comments";
+import { plainLine } from "./speech/text";
 import { flatten, itemId } from "./parts";
 import { scenes } from "./scenes";
-import { reader, readAloud } from "./speech/readAloud";
+import { reader, readAloud, saveAudio } from "./speech/readAloud";
 import { setView, useView, zoom, type Mode } from "./view";
+
+const FORMATS: [Format, string, string, string][] = [
+  ["bold", "B", "Bold (Ctrl+B)", "bold"],
+  ["italic", "I", "Italic (Ctrl+I)", "italic"],
+  ["strike", "S", "Strikethrough", "strike"],
+  ["heading", "H", "Heading: press again for a smaller one, then none", ""],
+  ["quote", "❝", "Quotation", ""],
+  ["bullet", "•", "Bullet list", ""],
+  ["number", "1.", "Numbered list", ""],
+  ["link", "🔗", "Web link (Ctrl+K)", ""],
+  ["code", "‹›", "Code", ""],
+];
 
 const MODES: [Mode, string][] = [["read", "Read"], ["write", "Write"], ["split", "Split"]];
 const STATUS = { saved: "Saved", unsaved: "Unsaved", saving: "Saving…", conflict: "Conflict", error: "Save failed" };
 
 export default function App() {
-  const { book, chapters, parts, notes, mentions, autosave, notice, info, backupError, find } = app.useApp();
+  const { book, chapters, parts, notes, mentions, comments, autosave, notice, info, backupError, find } = app.useApp();
   const session = useSyncExternalStore(app.session.subscribe, app.session.snapshot);
   const editor = useRef<EditorHandle>(null);
   const preview = useRef<PreviewHandle>(null);
@@ -55,6 +71,36 @@ export default function App() {
     editor.current?.mark(markEditor.current && reading ? spoken.range : null);
     preview.current?.mark(reading ? { text: spoken.text, nth: spoken.nth } : null);
   }, [spoken.state, spoken.unit, spoken.range, mode]);
+
+  // Underline the commented passages, in the editor and (for those that can be found) the preview.
+  const commentPlaces = useMemo(() => comments.filter((c) => !c.resolved).flatMap((c) => locate(text, c) ?? []), [comments, text]);
+  const commentQuotes = useMemo(
+    () =>
+      comments.filter((c) => !c.resolved).flatMap((c) => {
+        const at = locate(text, c);
+        if (!at) return [];
+        const plain = c.quote.split("\n").flatMap((l) => plainLine(l)?.text ?? []).join(" ");
+        let nth = 0;
+        for (let i = text.indexOf(c.quote); i >= 0 && i < at.from; i = text.indexOf(c.quote, i + 1)) nth++;
+        return plain ? [{ text: plain, nth }] : [];
+      }),
+    [comments, text],
+  );
+  useEffect(() => {
+    editor.current?.markComments(commentPlaces);
+    preview.current?.markComments(commentQuotes);
+  }, [commentPlaces, commentQuotes, mode, session.generation]);
+
+  const addCommentHere = () => {
+    const ed = editor.current;
+    if (!ed) return;
+    const { from, to } = ed.selection();
+    void app.addComment(ed.docText(), from, to);
+  };
+  const goToComment = (from: number, to: number) => {
+    if (useView.getState().mode === "read") setView({ mode: "write" });
+    requestAnimationFrame(() => editor.current?.goTo(from, to));
+  };
 
   /** The selected text, or from the cursor to the end of the chapter. */
   const listen = () => {
@@ -154,11 +200,21 @@ export default function App() {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
       if (!(await app.prepareToClose())) event.preventDefault();
     });
+    // Pictures dragged in from the file manager go in at the cursor.
+    const stopDrops = onEvent<string[]>("images-dropped", (e) => {
+      if (!app.session.state.id || !editor.current) {
+        app.showNotice("Open a chapter first, then drop the picture into it.");
+        return;
+      }
+      if (useView.getState().mode === "read") setView({ mode: "write" });
+      void app.insertDroppedImages(e.payload, (markdown) => editor.current?.insertBlock(markdown));
+    });
     const stopBackups = app.startBackups();
     const stopWatching = app.startWatching();
     return () => {
       stopBackups();
       stopWatching();
+      void stopDrops.then((stop) => stop());
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("wheel", onWheel);
       void unlisten.then((stop) => stop());
@@ -173,6 +229,7 @@ export default function App() {
         <div className="buttons">
           <button className="primary" onClick={app.newBook}>New book…</button>
           <button onClick={app.openBook}>Open book…</button>
+          <button onClick={app.openGuide} title="A book that shows what Lekhani can do">User guide</button>
         </div>
         {notice && <p className="notice" role="alert">{notice}</p>}
         <Dialog />
@@ -233,6 +290,7 @@ export default function App() {
                     {sceneList.length > 0 && <p className="muted hint">Scenes are split by a line of ---</p>}
                   </Menu>
                 )}
+                <Comments menuKey={`comments-${session.id}`} comments={comments} text={text} onAdd={addCommentHere} onGo={goToComment} />
                 {writing && (
                   <Menu key={`link-${session.id}`} label="Link" title="Link to a note: character, place or other" className="link-menu">
                     {[...NOTES, ...notes].map((n) => (
@@ -270,6 +328,18 @@ export default function App() {
                     <Menu key={chapter.id} label="⋯" title="More chapter actions" className="actions-menu">
                       <button onClick={(e) => { closeMenu(e); void app.renameChapter(chapter); }}>Rename…</button>
                       <button onClick={(e) => { closeMenu(e); void app.editDetails(chapter); }}>Status and synopsis…</button>
+                      <button
+                        onClick={(e) => {
+                          closeMenu(e);
+                          const at = editor.current?.imageAtCursor();
+                          if (!at) app.showNotice("Put the cursor on the line of a picture first.");
+                          else void app.editImagePlacement(at.markdown, (markdown) => editor.current?.replaceRange(at.from, at.to, markdown));
+                        }}
+                        title="Put the cursor on a picture's line first"
+                      >
+                        Image size and position…
+                      </button>
+                      <button onClick={(e) => { closeMenu(e); void saveAudio(editor.current?.docText() ?? "", chapter.title); }} title="Speak the whole chapter and save it as a WAV file">Save chapter as audio…</button>
                       <button disabled={flatIndex <= 0} onClick={() => app.stepChapter(chapter.id, -1)}>↑ Move up</button>
                       <button disabled={flatIndex < 0 || flatIndex === flat.length - 1} onClick={() => app.stepChapter(chapter.id, 1)}>↓ Move down</button>
                       <button onClick={(e) => { closeMenu(e); void app.addPart(chapter.id); }} title="This chapter and the ones after it in its part move into a new part">Start a part here…</button>
@@ -281,6 +351,14 @@ export default function App() {
               </>
             )}
           </header>
+        )}
+        {!focus && heading && writing && (
+          <div className="format-bar" role="toolbar" aria-label="Formatting">
+            {FORMATS.map(([kind, label, title, look]) => (
+              <button key={kind} className={look} aria-label={title} title={title} onClick={() => editor.current?.format(kind)}>{label}</button>
+            ))}
+            <button aria-label="Scene break" title="Scene break: a line of ---" onClick={() => editor.current?.insertBlock("---")}>⁂</button>
+          </div>
         )}
         {notice && <p className="notice" role="alert">{notice}</p>}
         {session.status === "conflict" && (
@@ -321,6 +399,17 @@ export default function App() {
               onHistory={(undo, redo) => setHistory({ undo, redo })}
               onScroll={followScroll}
               onCursor={followSoon}
+              onPasteProblem={(types) =>
+                app.showNotice(
+                  types.length
+                    ? `There is no picture Lekhani can read on the clipboard. It holds: ${types.join(", ")}. If you copied a picture file, drag it onto the window instead.`
+                    : "The clipboard is empty, or the system would not give Lekhani its contents. If you copied a picture file, drag it onto the window instead.",
+                )
+              }
+              onPasteFiles={(lines, text) =>
+                void app.insertPastedFiles(lines, (markdown) => editor.current?.insertBlock(markdown), () => editor.current?.insertText(text))
+              }
+              onPasteImage={(file) => void app.insertPastedImage(file, (markdown) => editor.current?.insertBlock(markdown))}
               onFollowLink={(target) => {
                 const found = findNote(target, notes);
                 if (found) void app.openNote(found.id);
@@ -337,6 +426,7 @@ export default function App() {
               bookTitle={book.title}
               heading={heading}
               text={text}
+              figures={book.numberFigures && chapter ? chapter.number : undefined}
             />
           )}
         </div>
@@ -353,6 +443,8 @@ export default function App() {
             { label: "Cut", disabled: !context.inEditor, run: () => editor.current?.cut() },
             { label: "Copy", run: () => (context.inEditor ? editor.current?.copy() : void navigator.clipboard.writeText(context.text)) },
             { label: "Paste", disabled: !context.inEditor, run: () => editor.current?.paste() },
+            { label: "Comment…", disabled: !context.inEditor, run: () => void app.addComment(editor.current?.docText() ?? "", context.from, context.to) },
+            { label: "Save audio…", run: () => void saveAudio(context.text.trim(), "Selection") },
             {
               label: "Read aloud",
               run: () => {

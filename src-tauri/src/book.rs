@@ -1,7 +1,7 @@
 //! A book on disk. `book.json` and the Markdown files are the source of truth;
 //! the manifest is re-read for every operation so outside edits are not undone.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -58,6 +58,9 @@ struct Settings {
     /// The day the book should be finished, as 2026-12-31; empty for none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     deadline: String,
+    /// Captions of images begin "Figure 2.1:", numbered within each chapter.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    number_figures: bool,
 }
 
 const LONGEST_NAME: usize = 200;
@@ -144,6 +147,7 @@ pub struct BookInfo {
     pub author: String,
     pub front: String,
     pub cover: String,
+    pub number_figures: bool,
     pub daily_goal: u32,
     pub target: u32,
     pub deadline: String,
@@ -164,6 +168,8 @@ pub struct ChapterMeta {
     /// "idea", "draft", "revising", "final", or empty.
     pub status: String,
     pub synopsis: String,
+    /// Comments not yet resolved.
+    pub comments: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -341,6 +347,7 @@ impl Book {
             author: m.settings.author,
             front: m.settings.front,
             cover: m.settings.cover,
+            number_figures: m.settings.number_figures,
             daily_goal: m.settings.daily_goal,
             target: m.settings.target,
             deadline: m.settings.deadline,
@@ -393,6 +400,13 @@ impl Book {
         })
     }
 
+    pub fn set_number_figures(&self, on: bool) -> Result<()> {
+        self.update(|m| {
+            m.settings.number_figures = on;
+            Ok(())
+        })
+    }
+
     /// Notes the book's word count for `today` (written 2026-12-31 on the writer's clock)
     /// and says how the goals stand.
     pub fn record_progress(&self, today: &str, total: usize) -> Result<Summary> {
@@ -424,6 +438,7 @@ impl Book {
     pub fn list_chapters(&self) -> Result<Vec<ChapterMeta>> {
         let m = self.load()?;
         let start = m.settings.chapter_start;
+        let open = self.open_comment_counts();
         m.chapters
             .into_iter()
             .zip(start..)
@@ -434,6 +449,7 @@ impl Book {
                     Err(e) => return Err(e.into()),
                 };
                 Ok(ChapterMeta {
+                    comments: open.get(&c.id).copied().unwrap_or(0),
                     id: c.id,
                     title: c.title,
                     number,
@@ -744,7 +760,7 @@ impl Book {
             let part = part_heading(&m, c, previous);
             previous = Some(c);
             let text = links::plain(&text);
-            chapters.push(epub::Chapter { heading: format!("Chapter {number}: {}", c.title), text, part });
+            chapters.push(epub::Chapter { heading: format!("Chapter {number}: {}", c.title), text, part, figures: m.settings.number_figures.then_some(number) });
         }
         let s = &m.settings;
         let meta = epub::Meta {
@@ -758,6 +774,56 @@ impl Book {
         let (bytes, missing) = build(&meta, &chapters, &|name| images::load(&self.root, name), &modified)?;
         write_atomic(&parent.join(destination.file_name().ok_or_else(|| Error::UnsafePath("choose a file name".into()))?), &bytes)?;
         Ok(missing)
+    }
+
+    /// Adds a pasted picture and returns its name in the book.
+    pub fn add_image_bytes(&self, bytes: &[u8]) -> Result<String> {
+        images::add_bytes(&self.root, bytes)
+    }
+
+    /// The names of every image the book uses: in chapters, notes, the trash, the front matter and the cover.
+    fn images_in_use(&self) -> Result<BTreeSet<String>> {
+        let mut used = BTreeSet::new();
+        for folder in [CHAPTERS, NOTES, TRASH] {
+            let entries = match fs::read_dir(inside(&self.root, folder, "")?) {
+                Ok(entries) => entries,
+                Err(e) if e.kind() == ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+            };
+            for entry in entries {
+                let entry = entry?;
+                if entry.file_type()?.is_file() && entry.file_name().to_string_lossy().ends_with(".md") {
+                    used.extend(images::used_in(&fs::read_to_string(entry.path())?));
+                }
+            }
+        }
+        let s = self.load()?.settings;
+        used.extend(images::used_in(&s.front));
+        if !s.cover.is_empty() {
+            used.insert(s.cover);
+        }
+        Ok(used)
+    }
+
+    /// Images in the `images` folder that nothing in the book uses, with their sizes.
+    pub fn unused_images(&self) -> Result<Vec<(String, u64)>> {
+        images::unused(&self.root, &self.images_in_use()?)
+    }
+
+    /// Deletes the images nothing uses. A backup is made first, and it keeps a copy of each.
+    pub fn remove_unused_images(&self) -> Result<usize> {
+        let unused = self.unused_images()?;
+        if unused.is_empty() {
+            return Ok(0);
+        }
+        self.back_up()?;
+        for (name, _) in &unused {
+            match fs::remove_file(inside(&self.root, images::FOLDER, name)?) {
+                Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
+        Ok(unused.len())
     }
 
     pub fn add_image(&self, source: &Path) -> Result<String> {
@@ -901,8 +967,9 @@ impl Book {
         let mut m = self.load()?;
         m.trash.remove(trash_position(&m.trash, id)?);
         let path = self.file(TRASH, id)?;
-        // Its history and search entry go too: permanent means permanent.
+        // Its history, comments and search entry go too: permanent means permanent.
         self.history()?.forget(id)?;
+        self.forget_comments(id);
         self.store(&m)?;
         match fs::remove_file(path) {
             Err(e) if e.kind() != ErrorKind::NotFound => return Err(e.into()),
@@ -983,6 +1050,8 @@ impl Book {
 }
 
 mod agents;
+mod comments;
+pub use comments::Comment;
 mod notes;
 pub use notes::Mention;
 mod parts;

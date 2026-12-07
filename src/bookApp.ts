@@ -3,11 +3,12 @@
 import { join } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
+import { anchorOf } from "./comments";
 import { flatten, moved, partLabel, step } from "./parts";
 import { parseRange } from "./printRange";
-import { describe, imageMarkdown } from "./preview/images";
+import { describe, imageMarkdown, placementOf, withPlacement, type Align, type Placement } from "./preview/images";
 import { ChapterSession, errorMessage } from "./session/ChapterSession";
-import { NOTES, STATUSES, type BookInfo, type Mention, type NoteKind, type NoteMeta, type PartMeta, type Progress, type ChapterMeta, type Found, type SearchHit, type Status, type TrashedMeta, type Version } from "./store/BookStore";
+import { NOTES, STATUSES, type BookInfo, type Comment, type Mention, type NoteKind, type NoteMeta, type PartMeta, type Progress, type ChapterMeta, type Found, type SearchHit, type Status, type TrashedMeta, type Version } from "./store/BookStore";
 import { tauriBookStore as store } from "./store/tauriBookStore";
 
 export const session = new ChapterSession(store);
@@ -37,6 +38,8 @@ interface AppState {
   notes: NoteMeta[];
   /** The chapters that link to the note on screen. */
   mentions: Mention[];
+  /** The comments on the chapter or note on screen. */
+  comments: Comment[];
   trash: TrashedMeta[];
   autosave: boolean;
   notice: string | null;
@@ -69,7 +72,7 @@ interface AppState {
     titlePage: boolean;
     contents: boolean;
     /** `part` is the part's heading, on the first printed chapter of each part. */
-    chapters: { id: string; heading: string; text: string; part: string | null }[];
+    chapters: { id: string; heading: string; text: string; part: string | null; figures: number | null }[];
   } | null;
   backupError: string | null;
   lastBackup: Date | null;
@@ -84,6 +87,7 @@ export const useApp = create<AppState>(() => ({
   parts: [],
   notes: [],
   mentions: [],
+  comments: [],
   trash: [],
   autosave: localStorage.getItem(AUTOSAVE) !== "off",
   notice: null,
@@ -164,8 +168,70 @@ async function refresh() {
     store.listNotes(),
   ]);
   set({ book, chapters, trash, parts, notes });
+  await loadComments();
   await noteProgress(chapters.reduce((sum, c) => sum + c.words, 0));
 }
+
+/** The comments on whatever is on screen. A problem here (a damaged file) must not stop anything else. */
+async function loadComments() {
+  const id = session.state.id;
+  try {
+    const comments = id ? await store.listComments(id) : [];
+    if (session.state.id === id) set({ comments });
+  } catch (e) {
+    console.error("could not read comments", e);
+    if (session.state.id === id) set({ comments: [] });
+  }
+}
+
+const commentDialog = (title: string, quote: string, initial: string, action: string) =>
+  ask({
+    title,
+    message: `On: “${quote.length > 200 ? `${quote.slice(0, 200)}…` : quote}”`,
+    fields: [{ label: "Comment", initial, long: true, maxLength: 2000 }],
+    choices: [{ label: action, value: "ok" }],
+  });
+
+/** Comments on the words from `from` to `to` of the text `doc` on screen. */
+export const addComment = (doc: string, from: number, to: number) =>
+  action(async () => {
+    const id = session.state.id;
+    const { quote, before, after } = anchorOf(doc, from, to);
+    if (!id || !quote) {
+      set({ notice: "Select the words to comment on first." });
+      return;
+    }
+    const answer = await commentDialog("Add a comment", quote, "", "Add comment");
+    if (!answer) return;
+    await store.addComment(id, quote, before, after, answer.inputs[0]);
+    await refresh();
+  });
+
+export const editComment = (c: Comment) =>
+  action(async () => {
+    const answer = await commentDialog("Edit the comment", c.quote, c.body, "Save");
+    if (!answer) return;
+    await store.editComment(c.id, answer.inputs[0]);
+    await refresh();
+  });
+
+export const resolveComment = (c: Comment, resolved: boolean) =>
+  action(async () => {
+    await store.resolveComment(c.id, resolved);
+    await refresh();
+  });
+
+export const deleteComment = (c: Comment) =>
+  action(async () => {
+    const answer = await ask({
+      title: "Delete this comment?",
+      message: `“${c.body.length > 200 ? `${c.body.slice(0, 200)}…` : c.body}” will be deleted. Resolving a comment keeps it instead.`,
+      choices: [{ label: "Delete comment", value: "delete", danger: true }],
+    });
+    if (!answer) return;
+    await store.deleteComment(c.id);
+    await refresh();
+  });
 
 /** Goals are a convenience: a problem here must not stop the book opening or saving. */
 async function noteProgress(total: number) {
@@ -201,7 +267,7 @@ async function switchBook(load: () => Promise<BookInfo>) {
   const previous = session.state.id;
   session.close();
   await runBackup();
-  set({ search: null, replacing: false, progress: null, find: null, history: null, printing: null, lastBackup: null, backupError: null });
+  set({ comments: [], search: null, replacing: false, progress: null, find: null, history: null, printing: null, lastBackup: null, backupError: null });
   try {
     const book = await load();
     localStorage.setItem(LAST_BOOK, book.path);
@@ -231,6 +297,8 @@ export const newBook = () =>
     const path = await join(parent, folder);
     await switchBook(() => store.createBook(path, title));
   });
+
+export const openGuide = () => action(() => switchBook(() => store.openGuide()));
 
 export const reopenLastBook = () =>
   action(async () => {
@@ -710,6 +778,50 @@ export const startWatching = () => {
   };
 };
 
+// Windows paths keep their backslashes; elsewhere a few characters need one in front.
+const quote = (s: string) => (/^[A-Za-z]:\\/.test(s) ? `"${s}"` : `"${s.replace(/(["\\$`])/g, "\\$1")}"`);
+
+/** Lets the writer turn agent access on or off for this book, and gives the commands to connect an agent. */
+export const agentAccess = () =>
+  action(async () => {
+    let access = await store.agentAccess();
+    if (!access.enabled) {
+      const answer = await ask({
+        title: "Let an AI agent work on this book",
+        message:
+          "This lets an agent that you connect yourself, such as Claude Code or Codex, list, read, add, move, rename and edit the chapters and notes of this book, and only this book. " +
+          "It can never delete anything, and the earlier text of every chapter it changes is kept in History so you can restore it. " +
+          "Lekhani sends nothing anywhere. But the agent sends the text it reads to its AI provider, such as Anthropic or OpenAI, under that provider's terms. Turn it on only if you are happy with that. " +
+          "Nothing is connected until you add the command shown next to your agent.",
+        choices: [{ label: "Turn on agent access", value: "on" }],
+      });
+      if (!answer) return;
+      access = await store.setAgentAccess(true);
+    }
+    const server = `${quote(access.exe)} --mcp ${quote(access.book)}`;
+    const claude = `claude mcp add lekhani -- ${server}`;
+    const codex = `codex mcp add lekhani -- ${server}`;
+    const answer = await ask({
+      title: "Agent access is on",
+      message:
+        "Copy the command for your agent and run it once in a terminal. The agent then starts Lekhani's book server itself whenever it needs it, limited to this book. " +
+        "Turning access off here stops it at once, without changing the agent.\n\n" +
+        `Claude Code:  ${claude}\n\nCodex:  ${codex}`,
+      choices: [
+        { label: "Copy Claude Code command", value: "claude" },
+        { label: "Copy Codex command", value: "codex" },
+        { label: "Turn off", value: "off", danger: true },
+      ],
+    });
+    if (answer?.choice === "off") {
+      await store.setAgentAccess(false);
+      set({ info: "Agent access is off for this book." });
+    } else if (answer) {
+      await navigator.clipboard.writeText(answer.choice === "claude" ? claude : codex);
+      set({ info: "Copied. Paste it into a terminal." });
+    }
+  });
+
 export const writeAgentInstructions = () =>
   action(async () => {
     const answer = await ask({
@@ -761,25 +873,136 @@ async function saveFirst(): Promise<boolean> {
 export const imageUrl = (bookPath: string, name: string) => store.imageUrl(bookPath, name);
 
 /** `insert` puts the new Markdown into the editor. */
+const WIDTHS = [
+  { value: "", label: "Full width" },
+  { value: "75", label: "75% of the width" },
+  { value: "50", label: "Half the width" },
+  { value: "25", label: "A quarter of the width" },
+];
+const SIDES = [
+  { value: "center", label: "Centred" },
+  { value: "left", label: "Left" },
+  { value: "right", label: "Right" },
+];
+
+const placement = (width: string, align: string): Placement => ({ width: width ? Number(width) : undefined, align: align as Align });
+
+/**
+ * Asks about a picture and, once `add` has put it in the book, inserts it with `insert`.
+ * Only into the text that was open when the writer started.
+ */
+async function describeAndInsert(label: string, initial: string, add: () => Promise<string>, insert: (markdown: string) => void, preview?: { src: string; alt: string }) {
+  const { id, generation } = session.state;
+  if (!id) return;
+  const answer = await ask({
+    title: "Insert image",
+    message: label,
+    image: preview,
+    fields: [
+      { label: "Description", initial },
+      { label: "Title shown as a caption", optional: true },
+      { label: "Width", initial: "", optional: true, options: WIDTHS },
+      { label: "Position", initial: "center", optional: true, options: SIDES },
+    ],
+    choices: [{ label: "Insert", value: "ok" }],
+  });
+  if (!answer || session.state.id !== id || session.state.generation !== generation) return;
+  const name = await add();
+  insert(imageMarkdown(name, answer.inputs[0], answer.inputs[1], placement(answer.inputs[2], answer.inputs[3])));
+}
+
 export const insertImage = (insert: (markdown: string) => void) =>
   action(async () => {
-    const { id, generation } = session.state;
-    if (!id) return;
+    if (!session.state.id) return;
     const file = await store.chooseImage();
     if (!file) return;
+    await describeAndInsert(file, describe(file), () => store.addImage(), insert);
+  });
+
+/** A picture pasted into the text. */
+export const insertPastedImage = (file: File, insert: (markdown: string) => void) =>
+  action(async () => {
+    const bytes = await file.arrayBuffer();
+    const src = URL.createObjectURL(file);
+    try {
+      await describeAndInsert("Pasted picture", "", () => store.addImageData(bytes), insert, { src, alt: "The pasted picture" });
+    } finally {
+      URL.revokeObjectURL(src);
+    }
+  });
+
+/** Picture files pasted as their paths. If they are not usable, `fallback` is inserted as ordinary text. */
+export const insertPastedFiles = (lines: string[], insert: (markdown: string) => void, fallback: () => void) =>
+  action(async () => {
+    const names = await store.stagePastedFiles(lines);
+    if (!names.length) {
+      fallback();
+      return;
+    }
+    for (const [i, file] of names.entries()) {
+      await describeAndInsert(file, describe(file), () => store.addDroppedImage(i), insert);
+    }
+  });
+
+/** Pictures dragged in from the file manager, one after another. */
+export const insertDroppedImages = (names: string[], insert: (markdown: string) => void) =>
+  action(async () => {
+    for (const [i, file] of names.entries()) {
+      await describeAndInsert(file, describe(file), () => store.addDroppedImage(i), insert);
+    }
+  });
+
+/** Changes the width and position of the picture written in `markdown`; `replace` puts the new text in. */
+export const editImagePlacement = (markdown: string, replace: (markdown: string) => void) =>
+  action(async () => {
+    const now = placementOf(markdown);
     const answer = await ask({
-      title: "Insert image",
-      message: file,
+      title: "Size and position of the image",
+      message: markdown.length > 120 ? `${markdown.slice(0, 120)}…` : markdown,
       fields: [
-        { label: "Description", initial: describe(file) },
-        { label: "Title shown as a caption", optional: true },
+        // A width that is not one of the choices (written by hand) shows as full width until changed.
+        { label: "Width", initial: WIDTHS.some((w) => w.value === String(now.width ?? "")) ? String(now.width ?? "") : "", optional: true, options: WIDTHS },
+        { label: "Position", initial: now.align, optional: true, options: SIDES },
       ],
-      choices: [{ label: "Insert", value: "ok" }],
+      choices: [{ label: "Change", value: "ok" }],
     });
-    // Only into the text that was open when the writer asked.
-    if (!answer || session.state.id !== id || session.state.generation !== generation) return;
-    const name = await store.addImage();
-    insert(imageMarkdown(name, answer.inputs[0], answer.inputs[1]));
+    if (!answer) return;
+    const changed = withPlacement(markdown, placement(answer.inputs[0], answer.inputs[1]));
+    if (changed === null) set({ notice: "This image's link is not in the usual form, so its size cannot be changed here." });
+    else replace(changed);
+  });
+
+const size = (bytes: number) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
+
+/** Lists the pictures nothing uses and, if the writer agrees, deletes them. */
+export const removeUnusedImages = () =>
+  action(async () => {
+    if (!(await saveFirst())) return;
+    const unused = await store.unusedImages();
+    if (!unused.length) {
+      set({ info: "Every picture in the book is in use." });
+      return;
+    }
+    const total = unused.reduce((sum, i) => sum + i.size, 0);
+    const answer = await ask({
+      title: "Remove unused images?",
+      message:
+        `${unused.length} picture${unused.length === 1 ? "" : "s"} (${size(total)}) in the book's images folder are not used by any chapter, note, the trash, the front matter or the cover:\n\n` +
+        unused.slice(0, 15).map((i) => `${i.name} (${size(i.size)})`).join("\n") +
+        (unused.length > 15 ? `\n…and ${unused.length - 15} more` : "") +
+        "\n\nA backup is made first and keeps a copy of each. An earlier version in History may still use one, and would show a missing picture if restored.",
+      choices: [{ label: `Remove ${unused.length}`, value: "remove", danger: true }],
+    });
+    if (!answer) return;
+    const removed = await store.removeUnusedImages();
+    set({ info: `Removed ${removed} unused image${removed === 1 ? "" : "s"}. A backup keeps a copy of each.` });
+  });
+
+export const setNumberFigures = (on: boolean) =>
+  action(async () => {
+    await store.setNumberFigures(on);
+    await refresh();
+    set({ info: on ? "Captions are numbered: Figure 2.1, 2.2… in each chapter, in the preview, print, EPUB and Word." : "Captions are not numbered." });
   });
 
 export const exportBook = () => exportAs("markdown");
@@ -859,7 +1082,7 @@ export const printBook = () =>
       const at = get().parts.findIndex((p) => p.id === c.part);
       const part = c.part && c.part !== inPart && at >= 0 ? partLabel(at + 1, get().parts[at].title) : null;
       inPart = c.part;
-      chapters.push({ id: c.id, heading: `Chapter ${c.number}: ${c.title}`, text, part });
+      chapters.push({ id: c.id, heading: `Chapter ${c.number}: ${c.title}`, text, part, figures: get().book!.numberFigures ? c.number : null });
     }
     const { path, title, subtitle, author, front, cover } = get().book!;
     set({

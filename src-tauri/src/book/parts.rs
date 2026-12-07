@@ -85,6 +85,7 @@ impl Book {
         place(&mut m, Entry { id: new_id.clone(), title, ..Entry::default() }, Some(id))?;
         self.store(&m)?;
         write_atomic(&self.path_of(id)?, format!("{head}\n").as_bytes())?;
+        self.move_comments(id, &new_id, head, tail);
         Ok(new_id)
     }
 }

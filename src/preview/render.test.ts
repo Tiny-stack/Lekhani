@@ -77,3 +77,27 @@ describe("links to notes", () => {
     expect(link("[[<img src=x onerror=alert(1)>]]")).not.toContain("<img");
   });
 });
+
+describe("placed and numbered pictures", () => {
+  const out = (source: string, figures?: number) => renderMarkdown(source, (n) => `bookimg://${n}`, undefined, figures);
+
+  it("applies a width and position, and keeps them out of the address", () => {
+    const html = out('![a](images/a.png#w=50&a=right "Cap")');
+    expect(html).toMatch(/<figure[^>]*class="placed right sized"/);
+    expect(html).toContain('style="width:50%"');
+    expect(html).toContain('src="bookimg://a.png"');
+    expect(out("![a](images/a.png#a=left)")).toMatch(/<p[^>]*class="placed left"/);
+    expect(out("text ![a](images/a.png#w=30) more")).toContain('<img src="bookimg://a.png" alt="a" class="placed center" style="width:30%">');
+    // Plain pictures are left as they were, and silly values do nothing.
+    expect(out("![a](images/a.png)")).not.toContain("placed");
+    expect(out("![a](images/a.png#w=5&a=up)")).not.toContain("placed");
+  });
+
+  it("numbers captions within the chapter, only when asked", () => {
+    const source = '![a](images/a.png "One")\n\n![b](images/b.png)\n\n![c](images/c.png "Two")';
+    expect(out(source)).toContain("<figcaption>One</figcaption>");
+    const numbered = out(source, 4);
+    expect(numbered).toContain("<figcaption>Figure 4.1: One</figcaption>");
+    expect(numbered).toContain("<figcaption>Figure 4.2: Two</figcaption>");
+  });
+});

@@ -94,6 +94,38 @@ pub fn voices(address: &str) -> Result<Vec<String>> {
     Ok(voices)
 }
 
+/// How long a pause to leave between sentences when saving.
+pub const SENTENCE_PAUSE_MS: u32 = 350;
+
+/// Speaks every piece of every sentence and writes one WAV file, stopping early if `cancelled`.
+/// `progress` is told how many pieces are done. Returns false if it was cancelled or there was no sound.
+pub fn save(
+    address: &str,
+    voice: &str,
+    sentences: &[Vec<String>],
+    out: impl std::io::Write + std::io::Seek,
+    cancelled: &std::sync::atomic::AtomicBool,
+    mut progress: impl FnMut(usize),
+) -> Result<bool> {
+    use std::sync::atomic::Ordering;
+    let mut wav = crate::wav::Writer::new(out);
+    let mut done = 0;
+    for (i, pieces) in sentences.iter().enumerate() {
+        if i > 0 {
+            wav.silence(SENTENCE_PAUSE_MS)?;
+        }
+        for piece in pieces {
+            if cancelled.load(Ordering::Relaxed) {
+                return Ok(false);
+            }
+            wav.push(&speak(address, voice, piece)?)?;
+            done += 1;
+            progress(done);
+        }
+    }
+    wav.finish()
+}
+
 /// Audio (WAV) of `text` spoken in `voice`.
 pub fn speak(address: &str, voice: &str, text: &str) -> Result<Vec<u8>> {
     let base = server(address)?;
@@ -260,6 +292,26 @@ mod tests {
     }
 
     #[test]
+    fn saves_every_piece_into_one_file_and_can_be_cancelled() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let wav = crate::wav::test_wav(1000, &[5, 6]);
+        let (address, _done) = serve(vec![("200 OK", "audio/wav", wav.clone()), ("200 OK", "audio/wav", wav.clone()), ("200 OK", "audio/wav", wav)]);
+        let sentences = vec![vec!["One a.".to_string(), "One b.".to_string()], vec!["Two.".to_string()]];
+        let mut out = std::io::Cursor::new(Vec::new());
+        let stop = AtomicBool::new(false);
+        let mut seen = Vec::new();
+        assert!(save(&address, "v", &sentences, &mut out, &stop, |n| seen.push(n)).unwrap());
+        assert_eq!(seen, [1, 2, 3]);
+        let bytes = out.into_inner();
+        assert_eq!(&bytes[..4], b"RIFF");
+        // 3 clips of 2 samples, and one pause of 350 samples between the two sentences
+        assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()), (3 * 2 + 350) * 2);
+
+        stop.store(true, Ordering::Relaxed);
+        assert!(!save(&address, "v", &sentences, std::io::Cursor::new(Vec::new()), &stop, |_| {}).unwrap());
+    }
+
+    #[test]
     fn refuses_empty_and_huge_text_and_a_missing_server() {
         assert!(speak("http://127.0.0.1:9", "v", "   ").is_err());
         assert!(speak("http://127.0.0.1:9", "v", &"a".repeat(MAX_TEXT + 1)).unwrap_err().to_string().contains("at most"));
@@ -277,5 +329,16 @@ mod tests {
         assert!(!voices.is_empty());
         let wav = speak(address, &voices[0], "Hello there.").unwrap();
         assert_eq!(&wav[..4], b"RIFF");
+    }
+
+    /// Needs a Kokoro server on this computer; writes `$SAVE_TO` (default: nothing is kept).
+    #[test]
+    #[ignore]
+    fn kokoro_saves_one_wav_file() {
+        let path = std::env::var("SAVE_TO").unwrap_or_else(|_| std::env::temp_dir().join("lekhani-test.wav").display().to_string());
+        let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
+        let sentences = vec![vec!["Hello there.".to_string()], vec!["This is a second sentence.".to_string()]];
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        assert!(save("http://127.0.0.1:8000", "af_heart", &sentences, file, &stop, |_| {}).unwrap());
     }
 }

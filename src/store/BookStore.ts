@@ -1,3 +1,10 @@
+export interface AgentAccess {
+  enabled: boolean;
+  /** The program an agent starts (with `--mcp` and the book's folder). */
+  exe: string;
+  book: string;
+}
+
 export interface BookInfo {
   path: string;
   title: string;
@@ -8,6 +15,8 @@ export interface BookInfo {
   front: string;
   /** A file in the book's images, printed as the first page. Empty for none. */
   cover: string;
+  /** Captions of images begin "Figure 2.1:", numbered within each chapter. */
+  numberFigures: boolean;
   /** Words to write a day; 0 for no goal. */
   dailyGoal: number;
   /** Words in the finished book; 0 for none. */
@@ -44,6 +53,22 @@ export interface ChapterMeta {
   part: string;
   status: Status;
   synopsis: string;
+  /** Comments not yet resolved. */
+  comments: number;
+}
+
+export interface Comment {
+  id: string;
+  /** The chapter or note it is on. */
+  chapter: string;
+  /** The words it was made on, and the text just before and after them. */
+  quote: string;
+  before: string;
+  after: string;
+  body: string;
+  /** Seconds since 1970. */
+  created: number;
+  resolved: boolean;
 }
 
 export interface PartMeta {
@@ -74,7 +99,7 @@ export interface Version {
   id: number;
   /** Seconds since 1970. */
   createdAt: number;
-  source: "auto" | "manual" | "beforeRestore" | "beforeOverwrite" | "beforeReplace" | "beforeSplit" | "beforeExternal";
+  source: "auto" | "manual" | "beforeRestore" | "beforeOverwrite" | "beforeReplace" | "beforeSplit" | "beforeExternal" | "beforeAgent";
   words: number;
 }
 
@@ -130,6 +155,8 @@ export interface StoreError {
 export interface BookStore {
   createBook(path: string, title: string): Promise<BookInfo>;
   openBook(path: string): Promise<BookInfo>;
+  /** Opens the user guide, a book carried inside the program. */
+  openGuide(): Promise<BookInfo>;
   bookInfo(): Promise<BookInfo>;
   renameBook(title: string): Promise<void>;
   setGoals(daily: number, target: number, deadline: string): Promise<void>;
@@ -155,9 +182,17 @@ export interface BookStore {
   fingerprint(): Promise<string>;
   /** Keeps `text` in a chapter's history, as it was before another program changed the file. */
   keepBeforeExternal(id: string, text: string): Promise<void>;
+  /** Whether agents may work on this book, and what to give an agent to connect it. */
+  agentAccess(): Promise<AgentAccess>;
+  setAgentAccess(enabled: boolean): Promise<AgentAccess>;
   /** Writes AGENTS.md and CLAUDE.md in the book's folder, leaving existing ones alone. Resolves to the names written. */
   writeAgentInstructions(): Promise<string[]>;
 
+  listComments(chapter: string): Promise<Comment[]>;
+  addComment(chapter: string, quote: string, before: string, after: string, body: string): Promise<Comment>;
+  editComment(id: string, body: string): Promise<void>;
+  resolveComment(id: string, resolved: boolean): Promise<void>;
+  deleteComment(id: string): Promise<void>;
   listNotes(): Promise<NoteMeta[]>;
   createNote(kind: NoteKind, title: string): Promise<string>;
   /** Resolves to how many links elsewhere were changed (0 unless `updateLinks`). */
@@ -195,6 +230,17 @@ export interface BookStore {
   replaceAll(find: string, replacement: string, matchCase: boolean, ids: string[]): Promise<number>;
 
   /** Asks for an image file. Resolves to its file name, or null if cancelled. */
+  /** Adds a pasted picture (its bytes) and resolves to its name in the book. */
+  addImageData(bytes: ArrayBuffer): Promise<string>;
+  /** Adds the `index`th picture dropped on the window and resolves to its name in the book. */
+  addDroppedImage(index: number): Promise<string>;
+  /** For pasted text that names picture files: keeps the usable ones, to add with `addDroppedImage`, and resolves to their names. */
+  stagePastedFiles(entries: string[]): Promise<string[]>;
+  /** Pictures in the book's images folder that nothing uses. */
+  unusedImages(): Promise<{ name: string; size: number }[]>;
+  /** Deletes them (after a backup) and resolves to how many. */
+  removeUnusedImages(): Promise<number>;
+  setNumberFigures(on: boolean): Promise<void>;
   chooseImage(): Promise<string | null>;
   /** Copies the chosen file into the book. Resolves to its name in `images`. */
   addImage(): Promise<string>;

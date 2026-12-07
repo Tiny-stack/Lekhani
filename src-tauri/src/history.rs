@@ -27,6 +27,7 @@ pub enum Source {
     BeforeReplace,
     BeforeSplit,
     BeforeExternal,
+    BeforeAgent,
 }
 
 impl Source {
@@ -39,6 +40,7 @@ impl Source {
             Source::BeforeReplace => "beforeReplace",
             Source::BeforeSplit => "beforeSplit",
             Source::BeforeExternal => "beforeExternal",
+            Source::BeforeAgent => "beforeAgent",
         }
     }
 }

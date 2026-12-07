@@ -41,8 +41,9 @@ function Open({ prompt }: { prompt: Prompt }) {
             <textarea
               key={f.label}
               aria-label={f.label}
-              placeholder={`${f.label} (optional)`}
+              placeholder={f.optional ? `${f.label} (optional)` : f.label}
               rows={5}
+              autoFocus={i === 0}
               maxLength={f.maxLength ?? 2000}
               value={inputs[i]}
               onChange={(e) => setInputs(inputs.with(i, e.target.value))}

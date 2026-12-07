@@ -129,12 +129,17 @@ struct Writer<'d, 'a> {
     image: Option<ImageState>,
     caption: Option<String>,
     drawn: bool,
+    /// Where the picture in the paragraph sits.
+    side: images::Align,
+    /// The chapter's number, when figures are numbered, and how many captions there have been.
+    figures: Option<u32>,
+    figure_count: u32,
     link_open: bool,
 }
 
 impl<'d, 'a> Writer<'d, 'a> {
     fn new(doc: &'d mut Doc<'a>) -> Self {
-        Writer { doc, para: None, bold: 0, italic: 0, strike: 0, code: false, lists: Vec::new(), item_first: false, quote: 0, heading: None, in_code_block: false, image: None, caption: None, drawn: false, link_open: false }
+        Writer { doc, para: None, bold: 0, italic: 0, strike: 0, code: false, lists: Vec::new(), item_first: false, quote: 0, heading: None, in_code_block: false, image: None, caption: None, drawn: false, side: images::Align::Center, figures: None, figure_count: 0, link_open: false }
     }
 
     fn open(&mut self) {
@@ -174,12 +179,14 @@ impl<'d, 'a> Writer<'d, 'a> {
         if para.indent > 0 {
             props.push_str(&format!("<w:ind w:left=\"{}\"/>", para.indent));
         }
-        if para.centre || self.drawn {
+        if self.drawn {
+            props.push_str(&format!("<w:jc w:val=\"{}\"/>", jc(self.side)));
+        } else if para.centre {
             props.push_str("<w:jc w:val=\"center\"/>");
         }
         self.doc.body.push_str(&format!("<w:p><w:pPr>{props}</w:pPr>{}</w:p>", para.runs));
         if let Some(caption) = self.caption.take() {
-            self.doc.body.push_str(&format!("<w:p><w:pPr><w:pStyle w:val=\"Caption\"/><w:jc w:val=\"center\"/></w:pPr>{}</w:p>", run(&caption, "")));
+            self.doc.body.push_str(&format!("<w:p><w:pPr><w:pStyle w:val=\"Caption\"/><w:jc w:val=\"{}\"/></w:pPr>{}</w:p>", jc(self.side), run(&caption, "")));
         }
     }
 
@@ -225,7 +232,8 @@ impl<'d, 'a> Writer<'d, 'a> {
     }
 
     fn picture(&mut self, image: ImageState) {
-        let name = percent_encoding::percent_decode_str(&image.dest).decode_utf8().ok().and_then(|d| d.strip_prefix("images/").map(str::to_string));
+        let target = images::target(&image.dest);
+        let name = target.as_ref().map(|t| t.name.clone());
         let known = name.as_ref().and_then(|n| self.doc.found.iter().find(|(f, _, _)| f == n).filter(|_| self.doc.known.contains(n)));
         let Some((file, bytes, mime)) = known else {
             // Not in the book: show what was meant.
@@ -245,11 +253,19 @@ impl<'d, 'a> Writer<'d, 'a> {
             }
         };
         self.open();
-        let xml = drawing(&mut self.doc.next_drawing, id, w, h, &image.alt, MAX_WIDTH, MAX_HEIGHT);
+        let percent = target.as_ref().and_then(|t| t.width);
+        let xml = drawing(&mut self.doc.next_drawing, id, w, h, &image.alt, MAX_WIDTH, MAX_HEIGHT, percent);
         self.para.as_mut().unwrap().runs.push_str(&xml);
         self.drawn = true;
+        self.side = target.map_or(images::Align::Center, |t| t.align);
         if !image.title.is_empty() {
-            self.caption = Some(image.title);
+            self.caption = Some(match self.figures {
+                Some(chapter) => {
+                    self.figure_count += 1;
+                    format!("Figure {chapter}.{}: {}", self.figure_count, image.title)
+                }
+                None => image.title,
+            });
         }
     }
 
@@ -381,8 +397,24 @@ fn run(text: &str, props: &str) -> String {
     format!("<w:r>{props}<w:t xml:space=\"preserve\">{}</w:t></w:r>", escape(text))
 }
 
-fn drawing(counter: &mut u32, picture: usize, w: u32, h: u32, alt: &str, max_w: u64, max_h: u64) -> String {
+/// The `jc` value for where a picture sits.
+fn jc(side: images::Align) -> &'static str {
+    match side {
+        images::Align::Left => "left",
+        images::Align::Center => "center",
+        images::Align::Right => "right",
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drawing(counter: &mut u32, picture: usize, w: u32, h: u32, alt: &str, max_w: u64, max_h: u64, percent: Option<u8>) -> String {
     let (mut cx, mut cy) = (u64::from(w.max(1)) * EMU_PER_PIXEL, u64::from(h.max(1)) * EMU_PER_PIXEL);
+    // A width the writer chose is a share of the text width, larger or smaller than the picture.
+    if let Some(p) = percent {
+        let wanted = max_w * u64::from(p) / 100;
+        cy = cy * wanted / cx;
+        cx = wanted;
+    }
     if cx > max_w {
         cy = cy * max_w / cx;
         cx = max_w;
@@ -484,6 +516,7 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
         }
         doc.body.push_str(&paragraph(if has_parts { "Heading2" } else { "Heading1" }, &c.heading, false, ""));
         let mut w = Writer::new(&mut doc);
+        w.figures = c.figures;
         for event in Parser::new_ext(&c.text, Options::ENABLE_STRIKETHROUGH) {
             w.event(event);
         }
@@ -589,7 +622,7 @@ mod tests {
     #[test]
     fn makes_a_document_with_headings_text_lists_and_images() {
         let text = "Hello **bold** *it* ~~gone~~ `code` [site](https://x.org) [bad](javascript:x).\n\n---\n\n> quoted\n\n- one\n- two\n\n3. three\n4. four\n\n![pic](images/a.png \"A caption\") ![no](images/gone.png)\n\n## Inner";
-        let chapters = [Chapter { heading: "Chapter 1: One".into(), part: Some("Part I: Start".into()), text: text.into() }];
+        let chapters = [Chapter { heading: "Chapter 1: One".into(), part: Some("Part I: Start".into()), text: text.into(), figures: None }];
         let load = |name: &str| match name {
             "a.png" => Ok((png(2000, 1000), "image/png")),
             "cover.png" => Ok((png(600, 900), "image/png")),
@@ -614,6 +647,26 @@ mod tests {
         if let Ok(path) = std::env::var("DOCX_OUT") {
             std::fs::write(path, &zip).unwrap();
         }
+    }
+
+    #[test]
+    fn sizes_aligns_and_numbers_pictures() {
+        let text = "![a](images/a.png#w=50&a=right \"First\")\n\n![b](images/a.png \"Second\")\n\n![c](images/a.png#a=left)";
+        let chapters = [Chapter { heading: "Chapter 3: Three".into(), part: None, text: text.into(), figures: Some(3) }];
+        let load = |name: &str| match name {
+            "a.png" => Ok((png(2000, 1000), "image/png")),
+            "cover.png" => Ok((png(600, 900), "image/png")),
+            _ => Err(Error::NotFound(name.into())),
+        };
+        let (zip, _) = build(&meta(), &chapters, &load, "2026-12-06T00:00:00Z").unwrap();
+        let doc = read(&zip, "word/document.xml");
+        // Half the text width (5,760,000 EMU) keeps the 2:1 shape, and the picture sits on the right.
+        assert!(doc.contains("cx=\"2880000\" cy=\"1440000\""), "{doc}");
+        assert!(doc.contains("<w:jc w:val=\"right\"/>") && doc.contains("<w:jc w:val=\"left\"/>"));
+        // Captions are numbered within the chapter; an image without a caption takes no number.
+        assert!(doc.contains("Figure 3.1: First") && doc.contains("Figure 3.2: Second"), "{doc}");
+        let (zip, _) = build(&meta(), &[Chapter { figures: None, ..Chapter { heading: "C".into(), part: None, text: text.into(), figures: None } }], &load, "x").unwrap();
+        assert!(read(&zip, "word/document.xml").contains(">First<"));
     }
 
     #[test]

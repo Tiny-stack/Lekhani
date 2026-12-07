@@ -15,6 +15,7 @@ export interface View {
   zoom: number; // percent, for the whole window
   spell: boolean; // underline misspelled words
   sidebarWidth: number; // px
+  lineNumbers: boolean; // number the lines in the editor
   typewriter: boolean; // keep the line being written in the middle of the screen
 }
 
@@ -27,7 +28,7 @@ export const WIDTHS = { min: 45, max: 110, step: 5 };
 const ZOOMS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
 
 const KEY = "lekhani.view";
-const DEFAULTS: View = { mode: "write", sidebar: true, theme: "dark", font: "serif", size: 18, width: 70, zoom: 100, spell: true, sidebarWidth: SIDEBAR.initial, typewriter: false };
+const DEFAULTS: View = { mode: "write", sidebar: true, theme: "dark", font: "serif", size: 18, width: 70, zoom: 100, spell: true, sidebarWidth: SIDEBAR.initial, typewriter: false, lineNumbers: true };
 const FONTS = {
   serif: "Georgia, 'Times New Roman', 'Noto Serif', serif",
   sans: "system-ui, 'Noto Sans', sans-serif",

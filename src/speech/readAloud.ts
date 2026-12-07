@@ -1,8 +1,9 @@
-import { ask, showNotice } from "../bookApp";
+import { create } from "zustand";
+import { ask, showNotice, useApp } from "../bookApp";
 import { Reader } from "./reader";
 import { speechApi } from "./service";
 import { DEFAULT_URL, SPEEDS, isLocal, setSpeech, useSpeech, whereItGoes } from "./settings";
-import { sentences } from "./text";
+import { sentences, splitLong } from "./text";
 
 export const reader = new Reader({
   speak: speechApi.speak,
@@ -88,4 +89,42 @@ export async function readAloud(source: string, base = 0): Promise<boolean> {
   }
   reader.start(list, { url: settings.url, voice: settings.voice, speed: settings.speed });
   return true;
+}
+
+/** Audio being saved to a file, if any. */
+export const useSaving = create<{ saving: { done: number; total: number } | null }>(() => ({ saving: null }));
+
+/**
+ * Speaks `source` and saves it as one WAV file for the writer to choose, at normal speed with a
+ * short pause between sentences. Always asks first, showing how much will be sent.
+ */
+export async function saveAudio(source: string, name: string): Promise<void> {
+  if (useSaving.getState().saving) return;
+  if (!useSpeech.getState().enabled && !(await setupSpeech())) return;
+  const list = sentences(source);
+  if (!list.length) {
+    showNotice("There is nothing to read there.");
+    return;
+  }
+  const settings = useSpeech.getState();
+  const size = list.reduce((n, s) => n + s.text.length, 0);
+  const ok = await ask({
+    title: "Save as audio?",
+    message: `That is about ${size.toLocaleString()} characters in ${list.length.toLocaleString()} sentences, saved as one WAV file. ${whereItGoes(settings.url)} It takes about as long as the text would to read aloud, or more on a slow computer, and you can cancel. The file can be large: roughly 3 MB for each minute of speech.`,
+    choices: [{ label: "Choose a file…", value: "save" }],
+  });
+  if (!ok) return;
+  const total = list.length;
+  const pieces = list.map((s) => splitLong(s.text));
+  useSaving.setState({ saving: { done: 0, total: pieces.reduce((n, p) => n + p.length, 0) } });
+  const stop = await speechApi.onProgress((done, all) => useSaving.setState({ saving: { done, total: all } }));
+  try {
+    const path = await speechApi.save(settings.url, settings.voice, name, pieces);
+    if (path) useApp.setState({ info: `Saved ${total.toLocaleString()} sentences of audio to ${path}` });
+  } catch (e) {
+    showNotice(errorText(e));
+  } finally {
+    stop();
+    useSaving.setState({ saving: null });
+  }
 }

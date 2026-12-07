@@ -9,7 +9,7 @@ use tauri::http::{Response, StatusCode};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::book::{Book, BookInfo, ChapterMeta, ChapterText, Saved, TrashedMeta};
+use crate::book::{Book, Comment, BookInfo, ChapterMeta, ChapterText, Saved, TrashedMeta};
 use crate::error::{Error, Result};
 use crate::history::Version;
 use crate::images;
@@ -26,6 +26,8 @@ impl OpenBook {
         let book = guard
             .as_ref()
             .ok_or_else(|| Error::Invalid("no book is open".into()))?;
+        // Also keeps an agent's server, which is another program, from working at the same time.
+        let _lock = book.lock()?;
         action(book)
     }
 
@@ -53,6 +55,17 @@ pub fn create_book(state: State<OpenBook>, path: String, title: String) -> Resul
     state.replace(Book::create(Path::new(&path), &title)?)
 }
 
+/// Opens the user guide, a book kept in the program's own data folder and made on first use.
+#[tauri::command]
+pub fn open_guide(app: AppHandle, state: State<OpenBook>) -> Result<BookInfo> {
+    let folder = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| Error::Invalid(format!("no place for the guide: {e}")))?
+        .join("User Guide");
+    state.replace(crate::guide::open(&folder, env!("CARGO_PKG_VERSION"))?)
+}
+
 #[tauri::command]
 pub fn open_book(state: State<OpenBook>, path: String) -> Result<BookInfo> {
     state.replace(Book::open(Path::new(&path))?)
@@ -72,6 +85,67 @@ pub fn set_front(
     cover: String,
 ) -> Result<()> {
     state.with(|b| b.set_front(&subtitle, &author, &front, &cover))
+}
+
+/// Set to stop the audio being saved.
+#[derive(Default)]
+pub struct SpeechJob(std::sync::Arc<std::sync::atomic::AtomicBool>);
+
+#[derive(Serialize, Clone)]
+struct SpeechProgress {
+    done: usize,
+    total: usize,
+}
+
+/// Speaks `sentences` (each a list of pieces) and saves them as one WAV file the writer chooses.
+/// Tells the page how far it has got with the `speech-progress` event. Resolves to the file's path,
+/// or `None` if the writer cancelled the dialog or stopped the job; nothing is left behind then.
+#[tauri::command]
+pub async fn speech_save(
+    app: AppHandle,
+    job: State<'_, SpeechJob>,
+    address: String,
+    voice: String,
+    name: String,
+    sentences: Vec<Vec<String>>,
+) -> Result<Option<String>> {
+    use std::io::BufWriter;
+    use std::sync::atomic::Ordering;
+    use tauri::Emitter;
+    speech::server(&address)?; // refuse a bad address before asking where to save
+    let chosen = app
+        .dialog()
+        .file()
+        .set_title("Save the audio")
+        .set_file_name(format!("{}.wav", name.replace(['/', '\\', ':'], "-")))
+        .add_filter("WAV audio", &["wav"])
+        .blocking_save_file();
+    let Some(chosen) = chosen else {
+        return Ok(None);
+    };
+    let path = chosen.into_path().map_err(|e| Error::Invalid(e.to_string()))?;
+    let stop = job.0.clone();
+    stop.store(false, Ordering::Relaxed);
+    let total: usize = sentences.iter().map(Vec::len).sum();
+    let target = path.clone();
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        let file = BufWriter::new(std::fs::File::create(&target)?);
+        let done = speech::save(&address, &voice, &sentences, file, &stop, |done| {
+            let _ = app.emit("speech-progress", SpeechProgress { done, total });
+        });
+        if !matches!(done, Ok(true)) {
+            let _ = std::fs::remove_file(&target); // never leave half a file
+        }
+        done
+    })
+    .await
+    .map_err(|e| Error::Io(e.to_string()))??;
+    Ok(saved.then(|| path.display().to_string()))
+}
+
+#[tauri::command]
+pub fn speech_cancel(job: State<SpeechJob>) {
+    job.0.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Whether this computer can play the sound.
@@ -95,6 +169,58 @@ pub async fn speech_speak(address: String, voice: String, text: String) -> Resul
         .await
         .map_err(|e| Error::Io(e.to_string()))?
         .map(tauri::ipc::Response::new)
+}
+
+#[derive(Serialize)]
+pub struct AgentAccess {
+    enabled: bool,
+    /// The program an agent must start, and the book it is limited to.
+    exe: String,
+    book: String,
+}
+
+fn agent_access_of(book: &Book) -> Result<AgentAccess> {
+    // An AppImage's own path stays the same; the program inside it is a new place each time.
+    let exe = std::env::var_os("APPIMAGE").map(PathBuf::from).map_or_else(std::env::current_exe, Ok)?;
+    Ok(AgentAccess { enabled: book.agent_access(), exe: exe.display().to_string(), book: book.info()?.path })
+}
+
+#[tauri::command]
+pub fn agent_access(state: State<OpenBook>) -> Result<AgentAccess> {
+    state.with(agent_access_of)
+}
+
+#[tauri::command]
+pub fn set_agent_access(state: State<OpenBook>, enabled: bool) -> Result<AgentAccess> {
+    state.with(|b| {
+        b.set_agent_access(enabled)?;
+        agent_access_of(b)
+    })
+}
+
+#[tauri::command]
+pub fn list_comments(state: State<OpenBook>, chapter: Option<String>) -> Result<Vec<Comment>> {
+    state.with(|b| b.list_comments(chapter.as_deref()))
+}
+
+#[tauri::command]
+pub fn add_comment(state: State<OpenBook>, chapter: String, quote: String, before: String, after: String, body: String) -> Result<Comment> {
+    state.with(|b| b.add_comment(&chapter, &quote, &before, &after, &body))
+}
+
+#[tauri::command]
+pub fn edit_comment(state: State<OpenBook>, id: String, body: String) -> Result<()> {
+    state.with(|b| b.edit_comment(&id, &body))
+}
+
+#[tauri::command]
+pub fn resolve_comment(state: State<OpenBook>, id: String, resolved: bool) -> Result<()> {
+    state.with(|b| b.resolve_comment(&id, resolved))
+}
+
+#[tauri::command]
+pub fn delete_comment(state: State<OpenBook>, id: String) -> Result<()> {
+    state.with(|b| b.delete_comment(&id))
 }
 
 #[tauri::command]
@@ -413,6 +539,70 @@ pub fn add_image(state: State<OpenBook>, chosen: State<ChosenImage>) -> Result<S
         .take()
         .ok_or_else(|| Error::Invalid("choose an image first".into()))?;
     state.with(|b| b.add_image(&path))
+}
+
+/// Pictures dropped on the window from the file manager, waiting to be added to the book.
+#[derive(Default)]
+pub struct DroppedImages(Mutex<Vec<PathBuf>>);
+
+impl DroppedImages {
+    pub fn set(&self, paths: Vec<PathBuf>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = paths;
+    }
+}
+
+/// Copies the `index`th dropped picture into the book and resolves to its name there.
+#[tauri::command]
+pub fn add_dropped_image(state: State<OpenBook>, dropped: State<DroppedImages>, index: usize) -> Result<String> {
+    let path = dropped
+        .0
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(index)
+        .cloned()
+        .ok_or_else(|| Error::Invalid("that picture is no longer waiting".into()))?;
+    state.with(|b| b.add_image(&path))
+}
+
+/// For pasted text that names picture files (as a file manager's Copy does): keeps those that are
+/// usable pictures, waiting to be added, and resolves to their file names. Empty if there are none.
+#[tauri::command]
+pub fn stage_pasted_files(dropped: State<DroppedImages>, entries: Vec<String>) -> Vec<String> {
+    let paths = images::pasted_paths(&entries);
+    let names = paths.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
+    dropped.set(paths);
+    names
+}
+
+/// Adds a pasted picture, sent as the bytes of the request itself, and resolves to its name in the book.
+#[tauri::command]
+pub fn add_image_data(state: State<OpenBook>, request: tauri::ipc::Request<'_>) -> Result<String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err(Error::Invalid("no picture was sent".into()));
+    };
+    state.with(|b| b.add_image_bytes(bytes))
+}
+
+#[derive(Serialize)]
+pub struct UnusedImage {
+    name: String,
+    size: u64,
+}
+
+#[tauri::command]
+pub fn unused_images(state: State<OpenBook>) -> Result<Vec<UnusedImage>> {
+    state.with(|b| Ok(b.unused_images()?.into_iter().map(|(name, size)| UnusedImage { name, size }).collect()))
+}
+
+/// Deletes the pictures nothing uses, after a backup. Resolves to how many.
+#[tauri::command]
+pub fn remove_unused_images(state: State<OpenBook>) -> Result<usize> {
+    state.with(Book::remove_unused_images)
+}
+
+#[tauri::command]
+pub fn set_number_figures(state: State<OpenBook>, on: bool) -> Result<()> {
+    state.with(|b| b.set_number_figures(on))
 }
 
 /// Answers `bookimg:` requests from the preview with images of the open book.

@@ -57,6 +57,7 @@ function Row({ chapter, words, current }: { chapter: ChapterMeta; words: number;
       <button className="chapter" title={chapter.synopsis || undefined} aria-current={current} onClick={() => app.selectChapter(chapter.id)}>
         <span className="number">{chapter.number}</span>
         <span className="title">{chapter.title}</span>
+        {chapter.comments > 0 && <span className="badge" title={`${chapter.comments} open comment${chapter.comments === 1 ? "" : "s"}`}>💬{chapter.comments}</span>}
         {chapter.status && <span className={`dot ${chapter.status}`} role="img" aria-label={chapter.status} title={chapter.status} />}
         <span className="count">{chapter.missing ? "missing" : words.toLocaleString()}</span>
       </button>
@@ -93,10 +94,14 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
           <button onClick={(e) => { closeMenu(e); void app.editFront(); }}>Title page…</button>
           <button onClick={(e) => { closeMenu(e); void app.addPart(); }}>New part…</button>
           <button onClick={(e) => { closeMenu(e); void app.importChapters(); }}>Import chapters…</button>
+          <button onClick={(e) => { closeMenu(e); void app.setNumberFigures(!book?.numberFigures); }} title="Captions begin Figure 2.1, 2.2… within each chapter">{book?.numberFigures ? "Stop numbering figures" : "Number figures"}</button>
+          <button onClick={(e) => { closeMenu(e); void app.removeUnusedImages(); }} title="Delete pictures that no chapter uses">Unused images…</button>
+          <button onClick={(e) => { closeMenu(e); void app.agentAccess(); }} title="Let Claude Code, Codex or another agent work on this book">Agent access…</button>
           <button onClick={(e) => { closeMenu(e); void app.writeAgentInstructions(); }} title="Rules for AI tools that work on the book's files">Agent instructions…</button>
           <button onClick={(e) => { closeMenu(e); void setupSpeech(); }} title="Choose the speech server and voice">Read aloud settings…</button>
           {speechOn && <button onClick={(e) => { closeMenu(e); turnOffSpeech(); }}>Turn off read aloud</button>}
           <button onClick={(e) => { closeMenu(e); void app.openBook(); }}>Open book…</button>
+          <button onClick={(e) => { closeMenu(e); void app.openGuide(); }} title="A book that shows what Lekhani can do">User guide</button>
           <button onClick={(e) => { closeMenu(e); void app.newBook(); }}>New book…</button>
         </Menu>
       </div>

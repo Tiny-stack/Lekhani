@@ -563,3 +563,99 @@ fn a_new_book_gets_agent_instructions_that_are_never_overwritten() {
     assert_eq!(book.write_agent_instructions().unwrap(), ["AGENTS.md"]);
     assert_eq!(std::fs::read_to_string(root.join("CLAUDE.md")).unwrap(), "my own rules");
 }
+
+#[test]
+fn comments_are_kept_beside_the_book_and_follow_their_chapter() {
+    let (dir, book) = new_book();
+    let ids = add(&book, &["One", "Two"]);
+    let root = dir.path().join("MyBook");
+    assert!(!root.join("comments.json").exists());
+    let a = book.add_comment(&ids[0], "  the old man  ", "He saw ", " by the sea", "Too vague?").unwrap();
+    book.add_comment(&ids[1], "second", "", "", "Check").unwrap();
+    assert_eq!(a.quote, "the old man");
+    assert!(root.join("comments.json").exists());
+    assert_eq!(book.list_comments(Some(&ids[0])).unwrap().len(), 1);
+    assert_eq!(book.list_comments(None).unwrap().len(), 2);
+    let counts = |b: &Book| b.list_chapters().unwrap().into_iter().map(|c| c.comments).collect::<Vec<_>>();
+    assert_eq!(counts(&book), [1, 1]);
+
+    book.resolve_comment(&a.id, true).unwrap();
+    assert_eq!(counts(&book), [0, 1]);
+    book.edit_comment(&a.id, "  Clearer now  ").unwrap();
+    assert_eq!(book.list_comments(Some(&ids[0])).unwrap()[0].body, "Clearer now");
+
+    // Invalid comments and unknown ids are refused.
+    assert!(book.add_comment(&ids[0], "  ", "", "", "x").is_err());
+    assert!(book.add_comment(&ids[0], "q", "", "", "  ").is_err());
+    assert!(book.add_comment(&ids[0], &"q".repeat(1001), "", "", "x").is_err());
+    assert!(book.add_comment("ffffffffffffffffffffffffffffffff", "q", "", "", "x").is_err());
+    assert!(book.delete_comment("nope").is_err());
+
+    // A backup keeps them; a permanently deleted chapter takes its comments along.
+    let zip = book.back_up().unwrap();
+    assert!(std::fs::read(zip).unwrap().windows(13).any(|w| w == b"comments.json"));
+    book.trash_chapter(&ids[1]).unwrap();
+    assert_eq!(book.list_comments(None).unwrap().len(), 2); // still there to restore
+    book.delete_chapter(&ids[1]).unwrap();
+    assert_eq!(book.list_comments(None).unwrap().len(), 1);
+    book.delete_comment(&a.id).unwrap();
+    assert!(!root.join("comments.json").exists());
+}
+
+#[test]
+fn a_split_moves_the_comments_on_the_text_that_moved() {
+    let (_dir, book) = new_book();
+    let id = add(&book, &["One"]).remove(0);
+    let s = book.read_chapter(&id).unwrap();
+    book.save_chapter(&id, "First part.\nSecond part.\nThird part.", &s.revision).unwrap();
+    let up = book.add_comment(&id, "First part.", "", "", "keep").unwrap();
+    let down = book.add_comment(&id, "Third part.", "", "", "moves").unwrap();
+    let new = book.split_chapter(&id, 2, "Two").unwrap();
+    assert_eq!(book.list_comments(Some(&id)).unwrap()[0].id, up.id);
+    assert_eq!(book.list_comments(Some(&new)).unwrap()[0].id, down.id);
+}
+
+#[test]
+fn unused_images_are_found_and_removed_after_a_backup() {
+    let (dir, book) = new_book();
+    let root = dir.path().join("MyBook");
+    let png = |tail: &str| [b"\x89PNG\r\n\x1a\n".as_slice(), tail.as_bytes()].concat();
+    let used = book.add_image_bytes(&png("used")).unwrap();
+    let in_trash = book.add_image_bytes(&png("trashed")).unwrap();
+    let in_note = book.add_image_bytes(&png("note")).unwrap();
+    let in_front = book.add_image_bytes(&png("front")).unwrap();
+    let cover = book.add_image_bytes(&png("cover")).unwrap();
+    let orphan = book.add_image_bytes(&png("orphan")).unwrap();
+
+    let ids = add(&book, &["One", "Two"]);
+    let write = |id: &str, text: String| {
+        let rev = book.read_chapter(id).unwrap().revision;
+        book.save_chapter(id, &text, &rev).unwrap();
+    };
+    write(&ids[0], format!("![a](images/{used}#w=50&a=left \"Cap\")"));
+    write(&ids[1], format!("![b](images/{in_trash})"));
+    book.trash_chapter(&ids[1]).unwrap();
+    write("world", format!("![n](images/{in_note})"));
+    book.set_front("", "", &format!("![f](images/{in_front})"), &cover).unwrap();
+
+    let unused = book.unused_images().unwrap();
+    assert_eq!(unused.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), [orphan.as_str()]);
+    assert_eq!(book.remove_unused_images().unwrap(), 1);
+    assert!(!root.join("images").join(&orphan).exists());
+    for kept in [&used, &in_trash, &in_note, &in_front, &cover] {
+        assert!(root.join("images").join(kept).exists(), "{kept}");
+    }
+    // The backup holds a copy, so it can be got back.
+    assert!(root.join("backups/images").join(&orphan).exists());
+    assert_eq!(book.remove_unused_images().unwrap(), 0);
+}
+
+#[test]
+fn figure_numbering_is_a_book_setting() {
+    let (_dir, book) = new_book();
+    assert!(!book.info().unwrap().number_figures);
+    book.set_number_figures(true).unwrap();
+    assert!(book.info().unwrap().number_figures);
+    book.set_number_figures(false).unwrap();
+    assert!(!std::fs::read_to_string(_dir.path().join("MyBook/book.json")).unwrap().contains("numberFigures"));
+}

@@ -59,15 +59,16 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | I3 | Show images and captions in preview, print and PDF | M |
 | I4 | Markdown export copies the images used into an `images/` folder beside the exported file | M |
 | I5 | Backups include images, keeping one copy of each in `backups/images/` instead of repeating them in every zip | M |
-| I6 | Paste and drag and drop images; resize and align them | S |
+| I6 | Paste (a copied picture or screenshot) and drag and drop pictures into the text, asking for a description, caption, width and position; change the width (full, 75%, half, a quarter) and position (centred, left, right) of a picture already in the text. They are written after the picture's name, `images/name.png#w=50&a=right`, which other Markdown programs ignore, and are used by the preview, print, EPUB and Word export | S |
 | I7 | Include images in EPUB and DOCX export | S |
-| I8 | Remove unused images on request; number figures automatically | L |
+| I8 | Remove unused images on request (those no chapter, note, trashed chapter, front matter or cover uses; a backup is made first and keeps a copy); number figures automatically as an option (a captioned picture becomes "Figure 2.1: Caption", numbered within each chapter, in the preview, print, EPUB and Word, not in the Markdown export) | L |
 
 - An image is written in the chapter as `![description](images/name.png "Title")`.
 - Image lines do not count as words.
 - SVG is not accepted, because it can carry scripts.
 - Images are never deleted automatically, since an earlier version of a chapter may use them.
 - I7 depends on E3.
+- Pictures dragged in from the file manager go in at the cursor, because the system hands the window the files' paths but not where they were dropped over the text. Dragging text within the editor does not work on Windows, a limit of the web view when it accepts dropped files.
 
 ### Search and revision
 
@@ -77,7 +78,7 @@ Priority: **M** = first release, **S** = soon after, **L** = later.
 | R2 | Version history per chapter, with restore | M |
 | R3 | Side-by-side comparison of a saved version with the current text or another version: changed words marked, long unchanged stretches folded | S |
 | R4 | Find and replace across the book: plain text, optional match case, a preview of each chapter with its count and first match, untick chapters to leave out; the old text of each changed chapter goes to its history; image links are never changed | S |
-| R5 | Comments and annotations | L |
+| R5 | Comments on passages: select words in the editor, right-click and choose Comment (or use the Comments menu in the toolbar) and write a note. Commented words are underlined in the editor and the preview; the Comments menu lists them with Go to, Resolve and Reopen, Edit and Delete; a chapter with open comments shows a count in the sidebar. They are kept in `comments.json` beside `book.json`, not in the text, so exports and print never contain them. Each remembers the words and the text around them, so it follows them when the text is edited; if the words are changed or removed it says so. They go with the text in a split, are included in backups and are removed when a chapter is deleted for good. Agents can read and leave comments through the MCP server | L |
 
 ### Notes and planning
 
@@ -115,9 +116,9 @@ Reads selected text using a speech service that the writer configures, starting 
 | T6 | Other services: an OpenAI-compatible speech API, or a custom request (URL, headers, a body containing `{{text}}`, and where the audio is in the reply) | L |
 | T7 | Highlight the sentence being read in the editor (not in the preview), and read from the cursor to the end of the chapter | L |
 | T8 | Show the character count before reading long selections, and reuse audio already fetched (up to 48 MB, oldest dropped first) | L |
-| T9 | Save the audio to a file, for audiobook drafts | L |
+| T9 | Save the audio to a file, for audiobook drafts: a whole chapter (chapter ⋯ menu) or the selected text (right-click) becomes one WAV file at normal speed with a short pause between sentences; progress is shown with a Cancel button; the file is written as it goes, and nothing is left behind if it fails or is cancelled | L |
 
-- Built: T1 to T5, T7 and T8 (with Kokoro). Not built: T6 (other services) and T9 (save audio).
+- Built: T1 to T5 and T7 to T9 (with Kokoro). Not built: T6 (other services).
 - Build order: first test audio playback in the Linux webview; then T1 to T5; then T6 to T8; T9 last.
 - Rust makes the requests, so the page stays blocked from the internet. HTTPS is required except for a server on the same computer.
 - Linux playback depends on installed media plugins, and the AppImage may need to bundle them. Playing audio from Rust is the fallback.
@@ -134,14 +135,15 @@ Lets the writer use their own agent, such as Claude Code or Codex.
 |---|---|---|
 | A1 | Refresh the screen when files change on disk, without losing unsaved text: the app checks every two seconds and when its window gets focus; the chapter list, notes and the open chapter update; the text that was on screen goes to the chapter's history; unsaved typing is kept and the existing conflict choice is offered | L |
 | A2 | Instructions file in the book folder (`CLAUDE.md`, `AGENTS.md`) explaining its rules; written when a book is created, and on request from the ⋯ menu for older books; never overwrites an existing file | L |
-| A3 | MCP server on the Rust core to list, read, add, move, edit and search chapters | L |
-| A4 | Save a version before an agent changes a chapter, record its source, and allow restore | L |
-| A5 | Agent access is off by default, with a clear notice that manuscript text is sent to the AI provider | L |
-| A6 | Limit agents to the open book; permanent delete is not available to them | L |
+| A3 | MCP server on the Rust core to list, read, add, move, rename, edit and search chapters, and to read and edit notes. It is the app's own program started as `lekhani --mcp <book folder>` (no second executable), speaking JSON lines over standard input and output; the writer gets the exact `claude mcp add` and `codex mcp add` commands from the app. Edits can replace one passage that appears exactly once, so an agent need not rewrite a chapter | L |
+| A4 | Save a version before an agent changes a chapter or note, record its source ("Before an agent's change" in History), and allow restore | L |
+| A5 | Agent access is off by default for each book, with a clear notice that the agent sends manuscript text to its AI provider; it is turned on and off from the sidebar ⋯ menu, and turning it off takes effect on the agent's next call | L |
+| A6 | Limit agents to the one book named when the server starts; there is no tool to delete, trash or permanently delete anything; titles and ids are checked like the app's own | L |
 | A7 | Assistant panel inside the app, with changes to accept or reject (only if there is demand) | L |
 
 - A4 depends on version history (R2).
-- A3 needs a file lock shared between processes, so the app and the server cannot rewrite `book.json` at once.
+- A3 needs a file lock shared between processes, so the app and the server cannot rewrite `book.json` at once: both take an exclusive lock on `.app/lock` for each operation. The system releases it if a program dies.
+- Built: A1 to A6. Not built: A7 (assistant panel).
 - Before A7, check each provider's terms, especially on using a personal subscription login from another app.
 - A4 to A6 apply to any agent access that the app provides. An agent that the writer runs directly on the folder is outside the app's control.
 

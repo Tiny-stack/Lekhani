@@ -21,6 +21,10 @@ Chapter numbers are not stored: they come from the order in `chapters`.
 - An image is `![description](images/name.png "Optional caption")`. Do not remove or rename files in `images/`.
 - `[[Ann Lee]]` links to the note called "Ann Lee". `[[Ann Lee|the captain]]` shows other words. Keep links exactly as they are unless asked to change them.
 
+## Tools
+
+If your tool list includes Lekhani's tools (`list_chapters`, `read_chapter`, `replace_in_chapter`, `write_chapter`, `add_chapter`, `move_chapter`, `rename_chapter`, `search`, `list_notes`, `read_note`, `write_note`, `list_comments`, `add_comment`, `resolve_comment`), prefer them to editing files. They take the lock, keep the earlier text in History and check ids for you. Use `replace_in_chapter` for small edits. They only work while the writer has agent access turned on in the app.
+
 ## Rules
 
 1. Make focused edits. Keep the author's voice and wording. Do not rewrite whole chapters unless asked.
@@ -28,5 +32,6 @@ Chapter numbers are not stored: they come from the order in `chapters`.
 3. Edit chapter text by changing the chapter's `.md` file. When the app sees the change it keeps the previous text in that chapter's History, so the writer can restore it. If the writer has unsaved typing in the same chapter, the app asks them which text to keep, so avoid editing the chapter they have open.
 4. To add a chapter: create `chapters/<id>.md` first, where `<id>` is 32 random lowercase hexadecimal characters, then add `{"id": "<id>", "title": "..."}` to `chapters` in `book.json` at the right place. Never reuse or change an existing `id`.
 5. Change `book.json` only for structure: adding, renaming or moving chapters. Keep it valid JSON, change as little as possible, and write it by saving a temporary file and renaming it over the old one, so the app never reads half a file.
-6. Do not write text that the writer did not ask for into their chapters. Put suggestions, questions and summaries in your reply, or in `notes/todo.md` if the writer asks you to.
-7. The manuscript is private. Do not send it anywhere the writer has not agreed to.
+6. Do not write text that the writer did not ask for into their chapters. Put suggestions, questions and summaries in your reply, or in `notes/todo.md` if the writer asks you to. With Lekhani's tools, `add_comment` leaves a suggestion beside the exact words without changing them.
+7. Comments are in `comments.json` beside `book.json`. Read them, but make changes to them through the tools, not by editing the file.
+8. The manuscript is private. Do not send it anywhere the writer has not agreed to.

@@ -39,6 +39,10 @@ fn collect(root: &Path) -> Result<Vec<(String, Vec<u8>)>> {
         "book.json".to_string(),
         fs::read(inside(root, "", "book.json")?)?,
     )];
+    // Absent until the first comment is made.
+    if let Ok(bytes) = fs::read(inside(root, "", "comments.json")?) {
+        files.push(("comments.json".to_string(), bytes));
+    }
     for folder in FOLDERS {
         let mut names = Vec::new();
         for entry in fs::read_dir(inside(root, folder, "")?)? {

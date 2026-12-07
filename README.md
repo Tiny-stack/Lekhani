@@ -241,4 +241,49 @@ Lekhani can read your text aloud with a speech server that you run, such as the 
 
 Text is sent one sentence at a time, two sentences ahead of the one playing, and audio already fetched is reused. Markdown marks, images, code blocks and scene breaks are not read. A server on your own computer keeps the text there; any other server must use `https`. Speech settings are kept on this computer, not in the book. The app makes the requests, so the page itself still cannot reach the internet.
 
+**Saving audio:** **⋯ → Save chapter as audio…** in a chapter's menu, or right-click selected text and choose **Save audio…**, speaks the text and saves it as one WAV file you choose (about 3 MB per minute). It shows how much will be sent and asks first, then shows progress with a Cancel button. The speed setting does not apply to the saved file. A partly made file is deleted if it fails or you cancel.
+
 On Linux the web view plays the sound through GStreamer. The AppImage carries the plugins it needs. The `.deb` and `.rpm` use the ones on your system, so install `gstreamer1.0-plugins-good` (Debian, Ubuntu) or `gst-plugins-good` (Arch, Fedora; with `gst-plugins-base`). If they are missing, **Listen** says so instead of starting, because playing without them would make the web view stop responding.
+
+### MCP server for agents
+
+For more than editing files, Lekhani can serve the book to an agent through the Model Context Protocol. It is off until you turn it on, for each book.
+
+1. **⋯ → Agent access…** in the sidebar. Read the notice: Lekhani sends nothing, but the agent sends the text it reads to its AI provider.
+2. Turn it on, then **Copy Claude Code command** (or **Copy Codex command**) and run it once in a terminal. For Claude Code it looks like `claude mcp add lekhani -- "/path/to/lekhani" --mcp "/path/to/MyBook"`. For Codex you can instead add this to `~/.codex/config.toml`: `[mcp_servers.lekhani]` with `command = "/path/to/lekhani"` and `args = ["--mcp", "/path/to/MyBook"]`.
+3. Ask the agent to work on the book. It can list, read, search, add, move, rename and edit chapters, and read and edit notes. It can only reach that one book, and there is no way for it to delete anything.
+
+The agent starts `lekhani --mcp` itself when it needs it; no window opens. Before each change the earlier text is saved in the chapter's History as **Before an agent's change**, so you can restore it. The app notices the change within a couple of seconds and shows it. If you have unsaved typing in the same chapter, you are asked which text to keep. The app and the agent take turns using the book through a lock, so they cannot damage `book.json` by writing at once. **Agent access…** also turns it off again; that works on the agent's next call.
+
+The AppImage's path is the file you downloaded, so keep it where it is, or copy the command again after moving it. On Windows the server uses the same `lekhani.exe`; it has not been tried there.
+
+## Comments
+
+Select words in the editor, right-click and choose **Comment…**, or use **Comments → Comment on the selection…** in the toolbar, and write your note. The words are underlined in the editor and in the preview, and the sidebar shows a 💬 count beside a chapter with open comments.
+
+The **Comments** menu lists the comments on the chapter or note on screen. **Go to** takes you to the words, **Resolve** puts a comment away (it stays under "Resolved" and can be reopened), **Edit…** changes it and **Delete…** removes it for good.
+
+Comments are kept in `comments.json` in the book's folder, not in the text, so print and the Markdown, EPUB and Word exports never contain them, and they are included in backups. Each comment remembers its words and a little of the text around them, so it stays with those words when you edit the chapter, even if the same words appear elsewhere. If you change or delete the commented words, the comment says it can no longer be placed; you can still read, resolve or delete it. A comment goes with its text when you split a chapter, and is deleted when its chapter or note is deleted for good.
+
+An agent connected through the MCP server can read your comments (`list_comments`) and leave its own (`add_comment`) instead of changing your words. They appear like yours.
+
+## Pictures: paste, drop, size and position
+
+- **Paste** a copied picture or screenshot (Ctrl+V) into the text, or **drag a picture file** from your file manager onto the window. You are asked for a description, an optional caption, a width and a position, then it is added to the book's `images` folder and inserted at the cursor. Dragging text inside the editor does not work on Windows.
+- **Size and position:** put the cursor on a picture's line and choose **⋯ → Image size and position…**. Width is full, 75%, half or a quarter of the text; position is centred, left or right. The choice is written after the picture's name, for example `![A cat](images/cat.png#w=50&a=right "Our cat")`. Other Markdown programs ignore it. The preview, print, EPUB and Word export all use it.
+- **Number figures:** **⋯ → Number figures** makes captions begin "Figure 2.1:", numbered within each chapter (chapter 2's first captioned picture is 2.1). It shows in the preview, print, EPUB and Word. The Markdown export keeps the captions as you wrote them.
+- **Unused images:** **⋯ → Unused images…** lists the pictures in the book's `images` folder that no chapter, note, trashed chapter, front matter or cover uses, and removes them if you agree. A backup is made first and keeps a copy of each. An earlier version in History may still use one.
+
+## User guide
+
+The start screen (and **⋯ → User guide** in any book) opens the user guide: a real book of twelve chapters in four parts, with a cover, notes, pictures and links, that introduces each part of Lekhani and can be tried on its own pages. It is carried inside the program, so it works offline and with no files to install.
+
+The first time, Lekhani writes it to a `User Guide` folder in the program's data folder; it opens from there afterwards, so notes or comments you add stay. A new version of Lekhani replaces that folder with its own copy of the guide, so keep your own writing in your own books.
+
+The guide's text is in `src-tauri/guide/chapters/*.md` and is built into the program (`src-tauri/src/guide.rs` lists the chapters and parts). Its three pictures are drawn by `src-tauri/guide/make_images.py` (needs Pillow). Update the guide when a feature changes.
+
+## Formatting tools
+
+In Write and Split modes a row above the text has bold, italic, strikethrough, heading, quotation, bullet list, numbered list, web link, code and scene break. They write Markdown for you: select words (or leave the cursor in a word) and press a tool, press it again to take it off. Heading steps from `##` to `###` to none. Quotation and lists apply to the selected lines. Ctrl+B, Ctrl+I and Ctrl+K are bold, italic and link (Cmd on a Mac). The scene break puts `---` on a line of its own after the cursor's line.
+
+**Line numbers:** tick **Line numbers** in the Aa menu to number the lines of the text in Write and Split. It is on by default, remembered on this computer, and a wrapped paragraph keeps one number.

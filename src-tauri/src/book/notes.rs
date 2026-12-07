@@ -96,6 +96,7 @@ impl Book {
 
     /// Removes a note from the book. Its file is kept in the trash folder.
     pub fn delete_note(&self, id: &str) -> Result<()> {
+        self.forget_comments(id);
         let mut m = self.load()?;
         let at = m.bible.iter().position(|n| n.id == id).ok_or_else(|| Error::NotFound(format!("no note with id {id}")))?;
         m.bible.remove(at);

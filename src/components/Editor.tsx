@@ -1,13 +1,19 @@
 import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { useView } from "../view";
-import { Decoration, drawSelection, EditorView, keymap, placeholder } from "@codemirror/view";
+import { Decoration, drawSelection, EditorView, keymap, lineNumbers, placeholder } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
+import { lines as formatLines, link as formatLink, wrap, type Edit, type LineStyle } from "../format";
+import { IMAGE, pastedFileLines } from "../preview/images";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 
+export type Format = "bold" | "italic" | "strike" | "code" | "link" | LineStyle;
+
 export interface EditorHandle {
+  /** Applies a formatting tool to the selection, or the line the cursor is on. */
+  format(kind: Format): void;
   undo(): void;
   redo(): void;
   /** Puts `block` in a paragraph of its own after the cursor's line. */
@@ -30,6 +36,16 @@ export interface EditorHandle {
   selection(): { from: number; to: number };
   /** Shows a range as the part being read aloud, scrolling to it if it is out of sight. Null clears it. */
   mark(range: { from: number; to: number } | null): void;
+  /** Underlines the places that have comments. */
+  markComments(places: { from: number; to: number }[]): void;
+  /** Selects a range and brings it to the middle of the screen. */
+  goTo(from: number, to: number): void;
+  /** The picture written on the cursor's line: where it is and its Markdown. Null if there is none. */
+  imageAtCursor(): { from: number; to: number; markdown: string } | null;
+  /** Replaces a range of the text. */
+  replaceRange(from: number, to: number, text: string): void;
+  /** Inserts text at the cursor, replacing the selection. */
+  insertText(text: string): void;
   cut(): void;
   copy(): void;
   paste(): void;
@@ -44,6 +60,12 @@ interface Props {
   onScroll(): void;
   /** The cursor moved without the text changing. */
   onCursor(): void;
+  /** A picture was pasted. */
+  onPasteImage(file: File): void;
+  /** Text that names picture files was pasted (a file manager's Copy); `text` is what to insert if they are not usable. */
+  onPasteFiles(lines: string[], text: string): void;
+  /** Something was pasted that holds no text and no picture the app can read; `types` is what it holds. */
+  onPasteProblem(types: string[]): void;
   /** Ctrl or Cmd and a click on [[a link]]. */
   onFollowLink(target: string): void;
 }
@@ -58,6 +80,23 @@ const marked = StateField.define({
       if (!e.is(setMark)) continue;
       const len = tr.state.doc.length;
       value = e.value && e.value.from < len ? Decoration.set([Decoration.mark({ class: "reading" }).range(e.value.from, Math.min(e.value.to, len))]) : Decoration.none;
+    }
+    return value;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
+const setComments = StateEffect.define<{ from: number; to: number }[]>();
+/** The places that have comments. They follow the text as it is edited. */
+const commented = StateField.define({
+  create: () => Decoration.none,
+  update(value, tr) {
+    value = value.map(tr.changes);
+    for (const e of tr.effects) {
+      if (!e.is(setComments)) continue;
+      const len = tr.state.doc.length;
+      const mark = Decoration.mark({ class: "commented" });
+      value = Decoration.set(e.value.filter((p) => p.from < p.to && p.to <= len).map((p) => mark.range(p.from, p.to)), true);
     }
     return value;
   },
@@ -89,7 +128,54 @@ function lineAt(view: EditorView, height: number) {
   return view.state.doc.lineAt(block.from).number - 1 + part;
 }
 
+/** A picture on the clipboard, if there is one: as a file, or as an item that is a file. */
+export function imageIn(data: DataTransfer | null): File | null {
+  if (!data) return null;
+  const file = [...(data.files ?? [])].find((f) => f.type.startsWith("image/"));
+  if (file) return file;
+  for (const item of [...(data.items ?? [])]) {
+    if (item.kind === "file" && item.type.startsWith("image/")) return item.getAsFile();
+  }
+  return null;
+}
+
+/** For systems that only hand pictures over through the newer clipboard interface. */
+async function clipboardImage(): Promise<File | null> {
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((t) => t.startsWith("image/"));
+      if (type) return new File([await item.getType(type)], "pasted-image", { type });
+    }
+  } catch {
+    // Not offered, or not allowed.
+  }
+  return null;
+}
+
 /** One CodeMirror view for the whole app; chapters are swapped into it. */
+/** Line numbers can be switched on and off while a chapter is open. */
+const numbers = new Compartment();
+const numbersOn = (on: boolean) => (on ? lineNumbers() : []);
+
+function formatView(editor: EditorView, kind: Format) {
+  const { from, to } = editor.state.selection.main;
+  const doc = editor.state.doc.toString();
+  const edit: Edit =
+    kind === "bold" ? wrap(doc, from, to, "**")
+    : kind === "italic" ? wrap(doc, from, to, "*")
+    : kind === "strike" ? wrap(doc, from, to, "~~")
+    : kind === "code" ? wrap(doc, from, to, "`")
+    : kind === "link" ? formatLink(doc, from, to)
+    : formatLines(doc, from, to, kind);
+  editor.dispatch({
+    changes: { from: edit.from, to: edit.to, insert: edit.insert },
+    selection: { anchor: edit.anchor, head: edit.head },
+    userEvent: "input",
+    scrollIntoView: true,
+  });
+  editor.focus();
+}
+
 export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -108,6 +194,11 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
     if (view.current) view.current.contentDOM.spellcheck = spell;
   }, [spell]);
 
+  const showNumbers = useView((v) => v.lineNumbers);
+  useEffect(() => {
+    view.current?.dispatch({ effects: numbers.reconfigure(numbersOn(showNumbers)) });
+  }, [showNumbers]);
+
   useEffect(() => {
     const editor = view.current!;
     const { text } = latest.current;
@@ -119,11 +210,41 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
           EditorState.lineSeparator.of(text.includes("\r\n") ? "\r\n" : "\n"),
           history(),
           drawSelection(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
+          numbers.of(numbersOn(useView.getState().lineNumbers)),
+          keymap.of([
+            { key: "Mod-b", run: (v) => (formatView(v, "bold"), true) },
+            { key: "Mod-i", run: (v) => (formatView(v, "italic"), true) },
+            { key: "Mod-k", run: (v) => (formatView(v, "link"), true) },
+            ...defaultKeymap,
+            ...historyKeymap,
+          ]),
           markdown(),
           syntaxHighlighting(highlight),
           EditorView.lineWrapping,
           EditorView.domEventHandlers({
+            paste: (event) => {
+              // A copied screenshot or picture arrives as a file; pasted text does not.
+              const file = imageIn(event.clipboardData);
+              if (file) {
+                event.preventDefault();
+                latest.current.onPasteImage(file);
+                return true;
+              }
+              const data = event.clipboardData;
+              // Copying a file in a file manager puts its path on the clipboard, not its picture.
+              const named = data ? pastedFileLines(data.getData("text/uri-list") || data.getData("text/plain")) : null;
+              if (data && named) {
+                event.preventDefault();
+                latest.current.onPasteFiles(named, data.getData("text/plain"));
+                return true;
+              }
+              if (data && (data.getData("text/plain") || data.getData("text/html"))) return false; // text: the editor pastes it
+              // Nothing readable here. The picture may only be reachable the other way.
+              event.preventDefault();
+              const types = [...(data?.types ?? [])];
+              void clipboardImage().then((found) => (found ? latest.current.onPasteImage(found) : latest.current.onPasteProblem(types)));
+              return true;
+            },
             mousedown: (event, view) => {
               if (!(event.ctrlKey || event.metaKey)) return false;
               const at = view.posAtCoords({ x: event.clientX, y: event.clientY });
@@ -143,6 +264,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
           EditorView.contentAttributes.of({ "aria-label": "Chapter text" }),
           placeholder("Start writing…"),
           marked,
+          commented,
           EditorView.updateListener.of((update) => {
             // Typing, or moving with the keys (not a mouse click, which would make the text jump).
             const moved = update.transactions.some((t) => t.isUserEvent("select") && !t.isUserEvent("select.pointer"));
@@ -201,6 +323,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
       editor.dispatch({ changes: { from, to, insert: link }, selection: { anchor: from + link.length } });
       editor.focus();
     },
+    format: (kind) => formatView(view.current!, kind),
     docText: () => view.current!.state.doc.toString(),
     selection: () => {
       const { from, to } = view.current!.state.selection.main;
@@ -213,6 +336,31 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
         effects.push(EditorView.scrollIntoView(range.from, { y: "nearest", yMargin: 120 }));
       }
       editor.dispatch({ effects });
+    },
+    markComments: (places) => view.current!.dispatch({ effects: setComments.of(places) }),
+    goTo: (from, to) => {
+      const editor = view.current!;
+      editor.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: "center" }) });
+      editor.focus();
+    },
+    imageAtCursor: () => {
+      const editor = view.current!;
+      const line = editor.state.doc.lineAt(editor.state.selection.main.head);
+      const found = [...line.text.matchAll(IMAGE)];
+      // The one the cursor is in, else the first on the line.
+      const at = editor.state.selection.main.head - line.from;
+      const pick = found.find((m) => at >= m.index && at <= m.index + m[0].length) ?? found[0];
+      return pick ? { from: line.from + pick.index, to: line.from + pick.index + pick[0].length, markdown: pick[0] } : null;
+    },
+    replaceRange: (from, to, text) => {
+      const editor = view.current!;
+      editor.dispatch({ changes: { from, to, insert: text }, userEvent: "input" });
+      editor.focus();
+    },
+    insertText: (text) => {
+      const editor = view.current!;
+      editor.dispatch(editor.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true });
+      editor.focus();
     },
     cut: () => {
       const editor = view.current!;

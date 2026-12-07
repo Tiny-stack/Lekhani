@@ -1,11 +1,23 @@
 import { useSyncExternalStore } from "react";
-import { reader } from "../speech/readAloud";
+import { reader, useSaving } from "../speech/readAloud";
+import { speechApi } from "../speech/service";
 import { SPEEDS, setSpeech, useSpeech } from "../speech/settings";
 
 /** Shown while text is being read aloud. */
 export function ReaderBar() {
   const r = useSyncExternalStore(reader.subscribe, reader.snapshot);
   const speed = useSpeech((s) => s.speed);
+  const saving = useSaving((s) => s.saving);
+  if (saving) {
+    return (
+      <div className="reader-bar" role="status">
+        <span>Saving audio…</span>
+        <progress value={saving.done} max={saving.total} />
+        <span className="muted count">{saving.done} of {saving.total}</span>
+        <button onClick={() => void speechApi.cancelSave()}>Cancel</button>
+      </div>
+    );
+  }
   if (r.state === "idle") return null;
   if (r.state === "error") {
     return (

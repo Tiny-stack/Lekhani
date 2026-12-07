@@ -15,6 +15,8 @@ export interface PreviewHandle {
   reveal(line: number): void;
   /** Shows the sentence being read aloud (the `nth` time that text is written); null clears it. */
   mark(sentence: { text: string; nth: number } | null): void;
+  /** Underlines the passages that have comments (the `nth` time each text is written). */
+  markComments(passages: { text: string; nth: number }[]): void;
 }
 
 interface Props {
@@ -22,6 +24,8 @@ interface Props {
   bookTitle: string;
   heading: string;
   text: string;
+  /** The chapter's number when figures are numbered. */
+  figures?: number;
   /** The page has changed height: new text, or an image has arrived. */
   onRender(): void;
 }
@@ -36,12 +40,12 @@ const stay = (e: MouseEvent) => {
 };
 
 export const Preview = forwardRef<PreviewHandle, Props>(function Preview(props, ref) {
-  const { bookPath, bookTitle, heading, text, onRender } = props;
+  const { bookPath, bookTitle, heading, text, figures, onRender } = props;
   const box = useRef<HTMLDivElement>(null);
   const notes = useApp((s) => s.notes);
   const html = useMemo(
-    () => renderMarkdown(text, (name) => imageUrl(bookPath, name), (title) => findNote(title, notes)?.id),
-    [bookPath, text, notes],
+    () => renderMarkdown(text, (name) => imageUrl(bookPath, name), (title) => findNote(title, notes)?.id, figures),
+    [bookPath, text, notes, figures],
   );
 
   useLayoutEffect(onRender, [html]);
@@ -50,6 +54,16 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview(props, 
     follow: (line: number, at: number) => {
       const page = box.current!;
       page.scrollTop = heightOf(pointsIn(page), line) - at * page.clientHeight;
+    },
+    markComments: (passages) => {
+      const page = box.current;
+      const all = highlights();
+      all?.delete("commented");
+      const Highlighter = (globalThis as unknown as { Highlight?: new (...r: Range[]) => unknown }).Highlight;
+      if (!all || !Highlighter || !page) return;
+      const root = page.querySelector("article > div") ?? page;
+      const ranges = passages.flatMap((p) => findText(root, p.text, p.nth) ?? []);
+      if (ranges.length) all.set("commented", new Highlighter(...ranges));
     },
     mark: (sentence) => {
       const page = box.current;

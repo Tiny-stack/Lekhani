@@ -4,7 +4,7 @@ import { scenes } from "./scenes";
 import type { ChapterMeta, PartMeta } from "./store/BookStore";
 
 const chapter = (id: string, part = ""): ChapterMeta =>
-  ({ id, title: id, number: 1, words: 0, missing: false, part, status: "", synopsis: "" });
+  ({ id, title: id, number: 1, words: 0, missing: false, part, status: "", synopsis: "", comments: 0 });
 const parts: PartMeta[] = [{ id: "p1", title: "One" }, { id: "p2", title: "Two" }];
 const chapters = [chapter("a"), chapter("b", "p1"), chapter("c", "p1"), chapter("d", "p2")];
 const order = (list: ChapterMeta[]) => list.map((c) => `${c.part || "-"}:${c.id}`);

@@ -268,3 +268,38 @@ dialog .dialog-image { display: block; max-width: 11rem; max-height: 15rem; marg
 .context-menu button { text-align: left; border: 0; background: transparent; }
 .context-menu button:hover:not(:disabled) { background: var(--select); }
 ::highlight(reading) { background-color: rgba(255, 190, 70, 0.4); }
+.reader-bar progress { flex: 1; min-width: 4rem; }
+dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Comments */
+.editor .commented { background-color: rgba(110, 160, 255, 0.2); border-bottom: 2px solid rgba(110, 160, 255, 0.65); }
+::highlight(commented) { background-color: rgba(110, 160, 255, 0.25); text-decoration: underline; text-decoration-color: rgba(110, 160, 255, 0.8); }
+.comments-menu .panel { width: min(28rem, 90vw); max-height: 70vh; overflow: auto; }
+.comment { border-top: 1px solid var(--line); padding: 0.5rem 0.2rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.comment:first-of-type { border-top: 0; }
+.comment.done { opacity: 0.6; }
+.comment .quote { color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
+.comment .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.comment .buttons { display: flex; flex-wrap: wrap; gap: 0.3rem; justify-content: flex-start; }
+.comment .lost { color: var(--danger); }
+.badge { color: var(--muted); font-size: 0.8em; white-space: nowrap; }
+
+/* Placed pictures: a width and position written after the picture's name */
+.preview .placed.left, .print .placed.left { margin-right: auto; margin-left: 0; text-align: left; }
+.preview .placed.right, .print .placed.right { margin-left: auto; margin-right: 0; text-align: right; }
+.preview .placed.center, .print .placed.center { margin-left: auto; margin-right: auto; }
+.preview figure.placed, .print figure.placed, .preview p.placed, .print p.placed { display: block; }
+.preview .sized img, .print .sized img { width: 100%; }
+.preview img.placed { display: block; }
+.preview img.placed.left, .print img.placed.left { margin-right: auto; }
+.preview img.placed.right, .print img.placed.right { margin-left: auto; }
+
+/* The formatting tools above the text, in Write and Split */
+.format-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding: 0.3rem 0.7rem; border-bottom: 1px solid var(--line); }
+.format-bar button { min-width: 2rem; padding-inline: 0.4rem; }
+.format-bar .bold { font-weight: 700; }
+.format-bar .italic { font-style: italic; font-family: var(--writing-font); }
+.format-bar .strike { text-decoration: line-through; }
+
+.editor .cm-gutters { background: transparent; border: 0; color: var(--muted); font-size: 0.8em; user-select: none; }
+.editor .cm-lineNumbers .cm-gutterElement { padding: 0 0.6rem 0 0.8rem; min-width: 2.4rem; }

@@ -5,20 +5,46 @@ mod docx;
 mod epub;
 mod error;
 mod files;
+mod guide;
 mod history;
 mod images;
 mod import;
 mod links;
+mod mcp;
 mod progress;
 mod replace;
 mod search;
 mod speech;
+mod wav;
+
+/// `lekhani --mcp <book folder>`: serves the book to an AI agent over standard input and output.
+pub fn run_mcp(folder: &std::path::Path) -> i32 {
+    mcp::main(folder)
+}
 
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(commands::OpenBook::default())
         .manage(commands::ChosenImage::default())
+        .manage(commands::SpeechJob::default())
+        .manage(commands::DroppedImages::default())
+        .on_window_event(|window, event| {
+            use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
+            // Pictures dragged in from the file manager. The page is told, and then adds them.
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                let pictures: Vec<_> = paths
+                    .iter()
+                    .filter(|p| p.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")))
+                    .cloned()
+                    .collect();
+                if !pictures.is_empty() {
+                    let names: Vec<String> = pictures.iter().map(|p| p.file_name().unwrap_or_default().to_string_lossy().into_owned()).collect();
+                    window.state::<commands::DroppedImages>().set(pictures);
+                    let _ = window.emit("images-dropped", names);
+                }
+            }
+        })
         .register_asynchronous_uri_scheme_protocol("bookimg", |context, request, responder| {
             let app = context.app_handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
@@ -47,9 +73,25 @@ pub fn run() {
             commands::book_info,
             commands::rename_book,
             commands::set_front,
+            commands::open_guide,
+            commands::add_dropped_image,
+            commands::stage_pasted_files,
+            commands::add_image_data,
+            commands::unused_images,
+            commands::remove_unused_images,
+            commands::set_number_figures,
             commands::speech_can_play,
+            commands::speech_save,
+            commands::speech_cancel,
             commands::speech_voices,
             commands::speech_speak,
+            commands::agent_access,
+            commands::set_agent_access,
+            commands::list_comments,
+            commands::add_comment,
+            commands::edit_comment,
+            commands::resolve_comment,
+            commands::delete_comment,
             commands::book_fingerprint,
             commands::keep_before_external,
             commands::write_agent_instructions,

@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::io::{Cursor, Write};
 
-use percent_encoding::{percent_decode_str, utf8_percent_encode, NON_ALPHANUMERIC};
-use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
+use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag, TagEnd};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -16,6 +16,8 @@ pub struct Chapter {
     pub text: String,
     /// "Part II: Title" when this is the first chapter of a part.
     pub part: Option<String>,
+    /// Set when figures are numbered: the chapter's number, for captions such as "Figure 2.1".
+    pub figures: Option<u32>,
 }
 
 pub struct Meta {
@@ -41,27 +43,65 @@ fn href(name: &str) -> String {
     format!("images/{}", utf8_percent_encode(name, NON_ALPHANUMERIC))
 }
 
+/// A picture and its caption, in the way the writer placed it.
+fn picture(dest: &str, title: &str, alt: &str, known: &BTreeSet<String>, label: Option<String>) -> String {
+    let target = images::target(dest).filter(|t| known.contains(&t.name));
+    let src = match &target {
+        Some(t) => href(&t.name),
+        None => dest.to_string(),
+    };
+    let img = format!("<img src=\"{}\" alt=\"{}\"/>", escape(&src), escape(alt));
+    let caption = match (title.is_empty(), label) {
+        (true, _) => String::new(),
+        (false, label) => format!("<span class=\"caption\">{}{}</span>", label.map(|l| format!("{l}: ")).unwrap_or_default(), escape(title)),
+    };
+    let Some(t) = target.filter(|t| t.width.is_some() || t.align != images::Align::Center) else {
+        return format!("{img}{caption}");
+    };
+    let side = match t.align {
+        images::Align::Left => " left",
+        images::Align::Right => " right",
+        images::Align::Center => "",
+    };
+    let width = t.width.map(|w| format!(" style=\"width:{w}%\"")).unwrap_or_default();
+    format!("<span class=\"pic{side}\"{width}>{img}{caption}</span>")
+}
+
 /// Markdown as XHTML. Raw HTML is shown as text, and only safe link targets are kept.
-fn xhtml(markdown: &str, known: &BTreeSet<String>) -> String {
-    let events = Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH).map(|event| match event {
-        Event::Html(text) | Event::InlineHtml(text) => Event::Text(text),
-        Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
-            let safe = ["http://", "https://", "mailto:", "#"].iter().any(|p| dest_url.starts_with(p));
-            let dest_url = if safe { dest_url } else { CowStr::from("#") };
-            Event::Start(Tag::Link { link_type, dest_url, title, id })
+/// With `figures`, captions begin "Figure 2.1:", the number of the chapter and of the picture.
+fn xhtml(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>) -> String {
+    let mut events: Vec<Event> = Vec::new();
+    let mut image: Option<(String, String, String)> = None;
+    let mut count = 0;
+    for event in Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH) {
+        match event {
+            Event::Start(Tag::Image { dest_url, title, .. }) => image = Some((dest_url.to_string(), title.to_string(), String::new())),
+            Event::End(TagEnd::Image) => {
+                if let Some((dest, title, alt)) = image.take() {
+                    let label = figures.filter(|_| !title.is_empty()).map(|chapter| {
+                        count += 1;
+                        format!("Figure {chapter}.{count}")
+                    });
+                    events.push(Event::Html(CowStr::from(picture(&dest, &title, &alt, known, label))));
+                }
+            }
+            Event::Text(t) | Event::Code(t) if image.is_some() => {
+                if let Some((_, _, alt)) = image.as_mut() {
+                    alt.push_str(&t);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak if image.is_some() => {}
+            Event::Html(text) | Event::InlineHtml(text) => events.push(Event::Text(text)),
+            Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
+                let safe = ["http://", "https://", "mailto:", "#"].iter().any(|p| dest_url.starts_with(p));
+                let dest_url = if safe { dest_url } else { CowStr::from("#") };
+                events.push(Event::Start(Tag::Link { link_type, dest_url, title, id }));
+            }
+            other => events.push(other),
         }
-        Event::Start(Tag::Image { link_type, dest_url, title, id }) => {
-            let name = percent_decode_str(&dest_url).decode_utf8().ok().and_then(|d| d.strip_prefix("images/").map(str::to_string));
-            let dest_url = match name {
-                Some(name) if known.contains(&name) => CowStr::from(href(&name)),
-                _ => dest_url,
-            };
-            Event::Start(Tag::Image { link_type, dest_url, title, id })
-        }
-        other => other,
-    });
+    }
     let mut out = String::new();
-    html::push_html(&mut out, events);
+    html::push_html(&mut out, events.into_iter());
     out
 }
 
@@ -81,6 +121,11 @@ p { margin: 0 0 0.8em; text-align: justify; }\n\
 hr { border: 0; border-top: 1px solid #999; width: 30%; margin: 1.8em auto; }\n\
 img { max-width: 100%; }\n\
 figure { margin: 1em 0; text-align: center; }\n\
+.pic { display: block; margin: 1em auto; text-align: center; }\n\
+.pic.left { margin-left: 0; text-align: left; }\n\
+.pic.right { margin-right: 0; text-align: right; }\n\
+.pic img { width: 100%; }\n\
+.caption { display: block; font-size: 0.9em; font-style: italic; text-align: center; margin-top: 0.3em; }\n\
 .title-page { text-align: center; margin-top: 30%; }\n\
 .title-page h1 { margin: 0; }\n\
 .subtitle { font-style: italic; font-size: 1.2em; }\n\
@@ -157,7 +202,7 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
     }
     title_body.push_str("</div>\n");
     if !meta.front.trim().is_empty() {
-        title_body.push_str(&format!("<div class=\"front\">{}</div>\n", xhtml(&meta.front, &known)));
+        title_body.push_str(&format!("<div class=\"front\">{}</div>\n", xhtml(&meta.front, &known, None)));
     }
     add("OEBPS/title.xhtml", page(&meta.title, &title_body).as_bytes(), deflated)?;
     manifest.push_str("<item id=\"title\" href=\"title.xhtml\" media-type=\"application/xhtml+xml\"/>\n");
@@ -179,7 +224,7 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
             open = true;
         }
         let file = format!("ch{}.xhtml", i + 1);
-        let body = format!("<h1>{}</h1>\n{}", escape(&chapter.heading), xhtml(&chapter.text, &known));
+        let body = format!("<h1>{}</h1>\n{}", escape(&chapter.heading), xhtml(&chapter.text, &known, chapter.figures));
         add(&format!("OEBPS/{file}"), page(&chapter.heading, &body).as_bytes(), deflated)?;
         manifest.push_str(&format!("<item id=\"ch{0}\" href=\"{file}\" media-type=\"application/xhtml+xml\"/>\n", i + 1));
         spine.push_str(&format!("<itemref idref=\"ch{}\"/>\n", i + 1));
@@ -230,8 +275,19 @@ mod tests {
     }
 
     #[test]
+    fn places_and_numbers_pictures() {
+        let known: BTreeSet<String> = ["a.png".to_string()].into_iter().collect();
+        let html = xhtml("![x](images/a.png#w=50&a=right \"One\") ![y](images/a.png \"Two\") ![z](images/a.png) ![w](images/gone.png#w=50)", &known, Some(2));
+        assert!(html.contains("<span class=\"pic right\" style=\"width:50%\"><img src=\"images/a%2Epng\" alt=\"x\"/><span class=\"caption\">Figure 2.1: One</span></span>"), "{html}");
+        assert!(html.contains("<span class=\"caption\">Figure 2.2: Two</span>"), "{html}");
+        assert!(html.contains("<img src=\"images/a%2Epng\" alt=\"z\"/>") && html.contains("images/gone.png#w=50"), "{html}");
+        let plain = xhtml("![x](images/a.png \"One\")", &known, None);
+        assert!(plain.contains(">One</span>") && !plain.contains("Figure"), "{plain}");
+    }
+
+    #[test]
     fn makes_a_valid_looking_package() {
-        let chapters = [Chapter { heading: "Chapter 1: One".into(), part: Some("Part I: Start".into()), text: "Hello *you*.\n\n---\n\n<b>raw</b> [x](javascript:alert(1)) ![pic](images/a.png) ![no](images/gone.png)".into() }];
+        let chapters = [Chapter { heading: "Chapter 1: One".into(), part: Some("Part I: Start".into()), text: "Hello *you*.\n\n---\n\n<b>raw</b> [x](javascript:alert(1)) ![pic](images/a.png) ![no](images/gone.png)".into(), figures: None }];
         let load = |name: &str| match name {
             "a.png" | "cover.png" => Ok((vec![1, 2, 3], "image/png")),
             _ => Err(Error::NotFound(name.into())),

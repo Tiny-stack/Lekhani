@@ -10,8 +10,8 @@ export function PrintBook() {
   const html = useMemo(
     () => {
       if (!book) return null;
-      const render = (text: string) => renderMarkdown(text, (name) => imageUrl(book.path, name), (title) => findNote(title, notes)?.id);
-      return { front: render(book.front), chapters: book.chapters.map((c) => render(c.text)) };
+      const render = (text: string, figures?: number) => renderMarkdown(text, (name) => imageUrl(book.path, name), (title) => findNote(title, notes)?.id, figures);
+      return { front: render(book.front), chapters: book.chapters.map((c) => render(c.text, c.figures ?? undefined)) };
     },
     [book, notes],
   );
