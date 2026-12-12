@@ -25,8 +25,9 @@ The chapter's own title is shown above the text, so start with the story itself,
 
 The **Aa** button holds the look of the page:
 
-- **Theme:** dark or light.
+- **Theme:** four dark ones (Dark, Dim grey, Nord, Solarized dark) and four light ones (Light, Sepia paper, Sage green, Solarized light). For long sittings, *Sepia paper* or *Sage green* by day and *Dim grey* in the evening are gentle on the eyes.
 - **Font:** serif, sans serif or monospace.
+- **Line spacing:** more room between lines can make long stretches easier to read.
 - **Text size** and **Line width**, because a comfortable line is shorter than a screen is wide.
 - **Zoom:** also Ctrl and +, Ctrl and −, and Ctrl+0 to reset.
 - **Typewriter scrolling** keeps the line you are writing in the middle of the screen.

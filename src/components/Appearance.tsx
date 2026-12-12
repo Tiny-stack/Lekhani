@@ -1,8 +1,8 @@
 import { Menu } from "./Menu";
-import { SIZES, setView, useView, WIDTHS, zoom as zoomBy, type View } from "../view";
+import { SIZES, SPACINGS, THEMES, setView, useView, WIDTHS, zoom as zoomBy, type View } from "../view";
 
 export function Appearance() {
-  const { theme, font, size, width, zoom, spell, typewriter, lineNumbers } = useView();
+  const { theme, font, size, width, spacing, zoom, spell, typewriter, lineNumbers } = useView();
 
   return (
     <Menu label="Aa" title="Theme, font, line width and zoom" className="appearance">
@@ -15,8 +15,11 @@ export function Appearance() {
         <label>
           Theme
           <select value={theme} onChange={(e) => setView({ theme: e.target.value as View["theme"] })}>
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
+            {Object.entries(THEMES).map(([group, themes]) => (
+              <optgroup key={group} label={group}>
+                {themes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </optgroup>
+            ))}
           </select>
         </label>
         <label>
@@ -34,6 +37,10 @@ export function Appearance() {
         <label>
           Line width ({width})
           <input type="range" {...WIDTHS} value={width} onChange={(e) => setView({ width: Number(e.target.value) })} />
+        </label>
+        <label>
+          Line spacing ({spacing.toFixed(1)})
+          <input type="range" {...SPACINGS} value={spacing} onChange={(e) => setView({ spacing: Number(e.target.value) })} />
         </label>
         <label className="check" title="Keeps the line you are writing in the middle of the screen">
           <input type="checkbox" checked={typewriter} onChange={(e) => setView({ typewriter: e.target.checked })} />

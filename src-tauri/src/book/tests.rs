@@ -659,3 +659,56 @@ fn figure_numbering_is_a_book_setting() {
     book.set_number_figures(false).unwrap();
     assert!(!std::fs::read_to_string(_dir.path().join("MyBook/book.json")).unwrap().contains("numberFigures"));
 }
+
+/// Timing, not a check: `cargo test --lib --release saving_a_long_book -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn saving_a_long_book_is_quick() {
+    let (_dir, book) = new_book();
+    let words: String = (0..3500).map(|i| format!("word{} ", i % 997)).collect();
+    let mut last = String::new();
+    for c in 0..18 {
+        last = book.create_chapter(&format!("Chapter {c}"), None).unwrap();
+        let rev = book.read_chapter(&last).unwrap().revision;
+        book.save_chapter(&last, &words, &rev).unwrap();
+    }
+    let mut text = words.clone();
+    let mut slowest = std::time::Duration::ZERO;
+    let start = std::time::Instant::now();
+    for i in 0..30 {
+        let rev = book.read_chapter(&last).unwrap().revision;
+        text.push_str(&format!("typed {i}. "));
+        let t = std::time::Instant::now();
+        book.save_chapter(&last, &text, &rev).unwrap();
+        slowest = slowest.max(t.elapsed());
+        // Saves a few seconds apart count as separate versions; shorter gaps do not.
+    }
+    println!("30 saves: {:?} in all, slowest {:?}", start.elapsed(), slowest);
+}
+
+/// Timing on a copy of a real book: `LEKHANI_BOOK=/copy cargo test --release --lib real_book -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn real_book_timings() {
+    let Some(path) = std::env::var_os("LEKHANI_BOOK") else { return };
+    let book = Book::open(std::path::Path::new(&path)).unwrap();
+    let time = |what: &str, f: &dyn Fn()| {
+        let t = std::time::Instant::now();
+        f();
+        println!("{what}: {:?}", t.elapsed());
+    };
+    time("info", &|| drop(book.info().unwrap()));
+    time("list_chapters", &|| drop(book.list_chapters().unwrap()));
+    time("fingerprint", &|| drop(book.fingerprint().unwrap()));
+    time("back_up", &|| drop(book.back_up().unwrap()));
+    time("search", &|| drop(book.search("the").unwrap()));
+    let id = book.list_chapters().unwrap().last().unwrap().id.clone();
+    let mut text = book.read_chapter(&id).unwrap().text;
+    for i in 0..5 {
+        let rev = book.read_chapter(&id).unwrap().revision;
+        text.push_str(&format!(" more {i}"));
+        let t = std::time::Instant::now();
+        book.save_chapter(&id, &text, &rev).unwrap();
+        println!("save {i}: {:?}", t.elapsed());
+    }
+}

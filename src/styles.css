@@ -26,6 +26,79 @@
   --danger: #b3261e;
   --select: #e8d9bd;
 }
+/* More themes, easier on the eyes over long sittings. Text and muted text keep a contrast of 4.5:1 or more. */
+:root[data-theme="dim"] {
+  color-scheme: dark;
+  --bg: #23252b;
+  --panel: #2a2d34;
+  --line: #3c404a;
+  --hover: #343842;
+  --text: #c4c7cd;
+  --muted: #949aa5;
+  --accent: #92b8dc;
+  --danger: #e8877f;
+  --select: #414c60;
+}
+:root[data-theme="nord"] {
+  color-scheme: dark;
+  --bg: #2e3440;
+  --panel: #353c4a;
+  --line: #475064;
+  --hover: #404859;
+  --text: #d8dee9;
+  --muted: #a3adbf;
+  --accent: #88c0d0;
+  --danger: #ee9aa1;
+  --select: #4c5d78;
+}
+:root[data-theme="solarized-dark"] {
+  color-scheme: dark;
+  --bg: #002b36;
+  --panel: #073642;
+  --line: #16505e;
+  --hover: #0d404e;
+  --text: #a9baba;
+  --muted: #8a9b9d;
+  --accent: #d3a01c;
+  --danger: #ff8078;
+  --select: #1f5866;
+}
+:root[data-theme="sepia"] {
+  color-scheme: light;
+  --bg: #f4ecd8;
+  --panel: #ebe0c7;
+  --line: #d3c4a1;
+  --hover: #e0d3b3;
+  --text: #433422;
+  --muted: #6b5940;
+  --accent: #84490f;
+  --danger: #a02d1c;
+  --select: #dcc795;
+}
+:root[data-theme="sage"] {
+  color-scheme: light;
+  --bg: #e3ecdb;
+  --panel: #d6e2cd;
+  --line: #bacaae;
+  --hover: #cbd9c0;
+  --text: #25332a;
+  --muted: #4b5b4f;
+  --accent: #2a6240;
+  --danger: #9c2d1d;
+  --select: #bad3ac;
+}
+:root[data-theme="solarized-light"] {
+  color-scheme: light;
+  --bg: #fdf6e3;
+  --panel: #eee8d5;
+  --line: #d9d2bd;
+  --hover: #e5dec8;
+  --text: #465a62;
+  --muted: #586c74;
+  --accent: #7d5c00;
+  --danger: #b52a26;
+  --select: #e3dab9;
+}
 body { margin: 0; overflow: hidden; }
 [hidden] { display: none !important; }
 button, input, select { font: inherit; color: inherit; }
@@ -94,7 +167,7 @@ select {
 .empty { margin: auto; }
 .editor, .editor .cm-editor { height: 100%; }
 .editor .cm-editor.cm-focused { outline: none; }
-.editor .cm-scroller { font-family: var(--writing-font); font-size: var(--writing-size); line-height: 1.7; }
+.editor .cm-scroller { font-family: var(--writing-font); font-size: var(--writing-size); line-height: var(--writing-line, 1.7); }
 .editor .cm-content { max-width: var(--writing-width); margin: 0 auto; padding: 1rem 1.5rem 40vh; caret-color: var(--accent); }
 .editor .cm-cursor { border-left-color: var(--accent); }
 .editor .cm-selectionBackground, .editor .cm-focused .cm-selectionBackground { background: var(--select) !important; }
@@ -112,7 +185,7 @@ button[aria-pressed="true"]:not([aria-label]) { background: var(--hover); color:
 .panes { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }
 .panes.split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .panes.split .preview { border-left: 1px solid var(--line); }
-.preview { overflow-y: auto; font-family: var(--writing-font); font-size: var(--writing-size); line-height: 1.7; }
+.preview { overflow-y: auto; font-family: var(--writing-font); font-size: var(--writing-size); line-height: var(--writing-line, 1.7); }
 .preview article { max-width: var(--writing-width); margin: 0 auto; padding: 2rem 1.5rem 30vh; overflow-wrap: break-word; }
 .preview .running-head { text-align: center; color: var(--muted); font-size: 0.85em; margin: 0; }
 .preview .chapter-title { text-align: center; font-size: 1.5em; margin: 0.5em 0 0; }

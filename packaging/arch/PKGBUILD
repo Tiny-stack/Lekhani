@@ -1,0 +1,57 @@
+# Maintainer: Tiny-stack
+pkgname=lekhani
+pkgver=0.3.0
+pkgrel=1
+pkgdesc='Offline-first, lightweight desktop app for writing books'
+arch=('x86_64')
+url='https://github.com/Tiny-stack/Lekhani'
+license=('MIT')
+depends=('webkit2gtk-4.1' 'gtk3')
+makedepends=('rust' 'nodejs' 'npm' 'pkgconf')
+optdepends=('gst-plugins-good: audio for read aloud and saved audio'
+            'gst-plugins-base: audio for read aloud and saved audio')
+options=('!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "Lekhani-$pkgver"
+  npm ci --no-audit --no-fund
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')" \
+    --manifest-path src-tauri/Cargo.toml
+}
+
+build() {
+  cd "Lekhani-$pkgver"
+  export CARGO_TARGET_DIR="$PWD/target"
+  npm run tauri -- build --no-bundle
+}
+
+check() {
+  cd "Lekhani-$pkgver"
+  npm test
+  cargo test --locked --lib --manifest-path src-tauri/Cargo.toml
+}
+
+package() {
+  cd "Lekhani-$pkgver"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm755 target/release/lekhani "$pkgdir/usr/bin/lekhani"
+  install -Dm644 src-tauri/icons/32x32.png \
+    "$pkgdir/usr/share/icons/hicolor/32x32/apps/lekhani.png"
+  install -Dm644 src-tauri/icons/128x128.png \
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/lekhani.png"
+  install -Dm644 "src-tauri/icons/128x128@2x.png" \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/lekhani.png"
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/lekhani.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Lekhani
+Comment=Write books offline
+Exec=lekhani
+Icon=lekhani
+Terminal=false
+Categories=Office;TextEditor;
+StartupWMClass=lekhani
+DESKTOP
+}

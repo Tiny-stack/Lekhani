@@ -287,3 +287,11 @@ The guide's text is in `src-tauri/guide/chapters/*.md` and is built into the pro
 In Write and Split modes a row above the text has bold, italic, strikethrough, heading, quotation, bullet list, numbered list, web link, code and scene break. They write Markdown for you: select words (or leave the cursor in a word) and press a tool, press it again to take it off. Heading steps from `##` to `###` to none. Quotation and lists apply to the selected lines. Ctrl+B, Ctrl+I and Ctrl+K are bold, italic and link (Cmd on a Mac). The scene break puts `---` on a line of its own after the cursor's line.
 
 **Line numbers:** tick **Line numbers** in the Aa menu to number the lines of the text in Write and Split. It is on by default, remembered on this computer, and a wrapped paragraph keeps one number.
+
+## Themes
+
+The **Aa** menu has eight themes: Dark, Dim grey, Nord and Solarized dark; Light, Sepia paper, Sage green and Solarized light. Each keeps text and muted text at a contrast of at least 4.5:1. A **Line spacing** slider (1.3 to 2.2) sets the room between lines in the editor and preview. Both are remembered on this computer; print and exports are not affected.
+
+## License
+
+Lekhani is free software under the [MIT License](LICENSE).
