@@ -73,6 +73,7 @@ pub fn run() {
             commands::book_info,
             commands::rename_book,
             commands::set_front,
+            commands::set_matter,
             commands::open_guide,
             commands::add_dropped_image,
             commands::stage_pasted_files,

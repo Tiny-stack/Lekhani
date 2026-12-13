@@ -7,7 +7,7 @@ use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
-use crate::epub::{Chapter, Load, Meta};
+use crate::epub::{Chapter, Load, Meta, Section};
 use crate::error::{Error, Result};
 use crate::images;
 
@@ -443,12 +443,30 @@ fn paragraph(style: &str, text: &str, break_before: bool, extra: &str) -> String
 
 const STYLES: &str = include_str!("docx_styles.xml");
 
+/// A page of front or back matter: on a new page, under its heading if it has one.
+fn write_section(doc: &mut Doc, section: &Section) {
+    if section.heading.is_empty() {
+        doc.break_next = true;
+    } else {
+        doc.body.push_str(&paragraph("Heading1", &section.heading, false, ""));
+    }
+    let mut w = Writer::new(doc);
+    for event in Parser::new_ext(&section.text, Options::ENABLE_STRIKETHROUGH) {
+        w.event(event);
+    }
+    w.close();
+}
+
 /// Builds the file. Returns it with the names of images that could not be included.
 pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> Result<(Vec<u8>, Vec<String>)> {
     if chapters.is_empty() {
         return Err(Error::Invalid("there are no chapters to export".into()));
     }
     let mut wanted: BTreeSet<String> = chapters.iter().flat_map(|c| images::used_in(&c.text)).collect();
+    wanted.extend(images::used_in(&meta.front));
+    for section in meta.opening.iter().chain(&meta.intro).chain(&meta.closing) {
+        wanted.extend(images::used_in(&section.text));
+    }
     if !meta.cover.is_empty() {
         wanted.insert(meta.cover.clone());
     }
@@ -490,14 +508,19 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
         }
         w.close();
     }
+    for section in &meta.opening {
+        write_section(&mut doc, section);
+    }
     // The contents: a field Word fills with page numbers when the file is opened.
     let mut entries: Vec<(String, u8)> = Vec::new();
+    entries.extend(meta.intro.iter().filter(|s| !s.heading.is_empty()).map(|s| (s.heading.clone(), 1)));
     for c in chapters {
         if let Some(part) = &c.part {
             entries.push((part.clone(), 1));
         }
         entries.push((c.heading.clone(), if has_parts { 2 } else { 1 }));
     }
+    entries.extend(meta.closing.iter().filter(|s| !s.heading.is_empty()).map(|s| (s.heading.clone(), 1)));
     let last = entries.len() - 1;
     doc.body.push_str(&paragraph("TOCHeading", "Contents", true, ""));
     for (i, (text, level)) in entries.iter().enumerate() {
@@ -508,6 +531,9 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
         };
         let end = if i == last { "<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>" } else { "" };
         doc.body.push_str(&format!("<w:p><w:pPr><w:pStyle w:val=\"TOC{level}\"/></w:pPr>{begin}{}{end}</w:p>", run(text, "")));
+    }
+    for section in &meta.intro {
+        write_section(&mut doc, section);
     }
     // The chapters. Headings start new pages through their style.
     for c in chapters {
@@ -521,6 +547,10 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
             w.event(event);
         }
         w.close();
+    }
+
+    for section in &meta.closing {
+        write_section(&mut doc, section);
     }
 
     // Packaging.
@@ -602,7 +632,7 @@ mod tests {
     use std::io::Read;
 
     fn meta() -> Meta {
-        Meta { title: "A & B".into(), subtitle: "Sub".into(), author: "Ann".into(), front: "For <Bo>.".into(), cover: "cover.png".into() }
+        Meta { title: "A & B".into(), subtitle: "Sub".into(), author: "Ann".into(), front: "For <Bo>.".into(), cover: "cover.png".into(), opening: vec![], intro: vec![], closing: vec![] }
     }
 
     fn png(w: u32, h: u32) -> Vec<u8> {

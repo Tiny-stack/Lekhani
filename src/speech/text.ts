@@ -38,6 +38,8 @@ export function plainLine(line: string): Plain | null {
   const lead = /^(\s{0,3}(#{1,6}\s+|>\s?))+|^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/.exec(line);
   if (lead) drop(0, lead[0].length);
   for (const m of line.matchAll(/!\[[^\]]*\]\([^)]*\)/g)) drop(m.index, m.index + m[0].length);
+  // Formulas are not read out: $$ ... $$, and $ ... $ with no space inside its marks.
+  for (const m of line.matchAll(/\$\$.+?\$\$|(?<![\\$])\$(?=\S)(?:\\.|[^$\\])*?(?<=\S)\$(?!\$)/g)) drop(m.index, m.index + m[0].length);
   for (const m of line.matchAll(/<\/?[A-Za-z][^>]*>/g)) drop(m.index, m.index + m[0].length);
   for (const m of line.matchAll(/\[\[([^[\]\n]{1,120}?)\]\]/g)) {
     const bar = m[1].indexOf("|");
@@ -81,6 +83,7 @@ export function sentences(source: string, base = 0): Sentence[] {
   const found: Sentence[] = [];
   let offset = 0;
   let fenced = false;
+  let mathOpen = false;
   for (const raw of source.split("\n")) {
     const lineStart = offset;
     offset += raw.length + 1;
@@ -90,6 +93,11 @@ export function sentences(source: string, base = 0): Sentence[] {
       continue;
     }
     if (fenced) continue;
+    // A formula over several lines: from a line that opens $$ to the one that closes it.
+    if (mathOpen || /^\s*\$\$(?!.*\$\$)/.test(line)) {
+      mathOpen = !(mathOpen && line.includes("$$"));
+      continue;
+    }
     const plain = plainLine(line);
     if (!plain) continue;
     let carried = null as { start: number; end: number } | null;

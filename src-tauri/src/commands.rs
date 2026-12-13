@@ -87,6 +87,11 @@ pub fn set_front(
     state.with(|b| b.set_front(&subtitle, &author, &front, &cover))
 }
 
+#[tauri::command]
+pub fn set_matter(state: State<OpenBook>, matter: crate::book::Matter) -> Result<()> {
+    state.with(|b| b.set_matter(matter))
+}
+
 /// Set to stop the audio being saved.
 #[derive(Default)]
 pub struct SpeechJob(std::sync::Arc<std::sync::atomic::AtomicBool>);

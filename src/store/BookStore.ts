@@ -5,6 +5,19 @@ export interface AgentAccess {
   book: string;
 }
 
+/** Optional pages around the story, each in Markdown; empty for none. */
+export interface Matter {
+  copyright: string;
+  dedication: string;
+  epigraph: string;
+  /** The author's note, before the first chapter. */
+  note: string;
+  /** Acknowledgments, after the last chapter. */
+  thanks: string;
+  /** About the author, after the last chapter. */
+  about: string;
+}
+
 export interface BookInfo {
   path: string;
   title: string;
@@ -13,6 +26,7 @@ export interface BookInfo {
   author: string;
   /** Markdown for the page after the title page. */
   front: string;
+  matter: Matter;
   /** A file in the book's images, printed as the first page. Empty for none. */
   cover: string;
   /** Captions of images begin "Figure 2.1:", numbered within each chapter. */
@@ -163,6 +177,7 @@ export interface BookStore {
   /** Notes today's word count; `today` is the local date as 2026-12-31. */
   recordProgress(today: string, total: number): Promise<Progress>;
   setFront(subtitle: string, author: string, front: string, cover: string): Promise<void>;
+  setMatter(matter: Matter): Promise<void>;
   setChapterStart(start: 0 | 1): Promise<void>;
 
   /** Asks for files and adds each as a chapter at the end. Resolves to the new ids; none if cancelled. */

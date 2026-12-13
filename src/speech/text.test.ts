@@ -48,4 +48,11 @@ describe("chunks", () => {
     expect(list[0]).toEqual({ text: "One.", unit: 0 });
     expect(list.slice(1).every((c) => c.unit === 1)).toBe(true);
   });
+
+  it("does not read formulas, but reads money", () => {
+    const text = (src: string) => sentences(src).map((x) => x.text);
+    expect(text("Mass is $E = mc^2$ here. It costs $5 and $10.")).toEqual(["Mass is here.", "It costs $5 and $10."]);
+    expect(text("Before.\n\n$$\\text{path: } c^2 = 0$$\n\nAfter.")).toEqual(["Before.", "After."]);
+    expect(text("Before.\n\n$$\nx^2 +\ny^2 = z^2\n$$\n\nAfter.")).toEqual(["Before.", "After."]);
+  });
 });

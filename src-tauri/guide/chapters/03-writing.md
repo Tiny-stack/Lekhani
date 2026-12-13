@@ -12,8 +12,17 @@ Chapters are written in **Markdown**, a way of formatting text with plain marks.
 | `1. a step` | a numbered list |
 | `[words](https://example.com)` | a link to a web page |
 | `---` on its own line | a scene break |
+| `$E = mc^2$` | a formula inside a line: $E = mc^2$ |
 
 You do not have to type the marks. In **Write** and **Split** modes a row of tools sits above the text: **B** bold, *I* italic, ~~S~~ strikethrough, **H** heading (press again for a smaller one, then none), a quotation, bullet and numbered lists, a web link, code, and **⁂** a scene break. Select words first and the tool is applied to them; with the cursor in a word it applies to the word; for lists and quotations it applies to the lines you selected. Pressing a tool again takes it off. **Ctrl+B**, **Ctrl+I** and **Ctrl+K** (bold, italic, link) work from the keyboard.
+
+**Formulas** are written in LaTeX between dollar signs. One dollar sign on each side puts a formula in the line, as above. Two on each side, `$$ ... $$`, on lines of their own, sets it apart and centred:
+
+$$
+\text{For any photon: } \quad c^2\,dt^2 - dx^2 - dy^2 - dz^2 = 0
+$$
+
+Put no space just after the first dollar sign or just before the last, so "it costs $5 and $10" stays ordinary text. A formula Lekhani cannot read is shown as you wrote it, in red. Formulas appear in the preview, in print and in the EPUB, are skipped by read aloud, and come into a Word file as the text you typed.
 
 The chapter's own title is shown above the text, so start with the story itself, not with the title.
 

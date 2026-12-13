@@ -4,6 +4,7 @@ import { join } from "@tauri-apps/api/path";
 import { open } from "@tauri-apps/plugin-dialog";
 import { create } from "zustand";
 import { anchorOf } from "./comments";
+import { copyrightText, pages, type Page } from "./matter";
 import { flatten, moved, partLabel, step } from "./parts";
 import { parseRange } from "./printRange";
 import { describe, imageMarkdown, placementOf, withPlacement, type Align, type Placement } from "./preview/images";
@@ -19,7 +20,7 @@ export interface Prompt {
   /** A picture shown above the fields. */
   image?: { src: string; alt: string };
   /** Present when the dialog asks for text. */
-  fields?: { label: string; initial?: string; optional?: boolean; options?: { value: string; label: string }[]; long?: boolean; maxLength?: number }[];
+  fields?: { label: string; initial?: string; optional?: boolean; options?: { value: string; label: string }[]; long?: boolean; rows?: number; maxLength?: number }[];
   choices: { label: string; value: string; danger?: boolean }[];
   resolve: (answer: Answer | null) => void;
 }
@@ -69,6 +70,10 @@ interface AppState {
     author: string;
     front: string;
     cover: string;
+    /** Pages after the title page, after the contents, and at the end. */
+    opening: Page[];
+    intro: Page[];
+    closing: Page[];
     titlePage: boolean;
     contents: boolean;
     /** `part` is the part's heading, on the first printed chapter of each part. */
@@ -345,6 +350,45 @@ export const editFront = () =>
       else if (await store.chooseImage()) cover = await store.addImage();
     }
     await store.setFront(subtitle, author, front, cover);
+    await refresh();
+  });
+
+export const editMatter = () =>
+  action(async () => {
+    const book = get().book;
+    if (!book) return;
+    const m = book.matter;
+    let [copyright, dedication, epigraph, note, thanks, about] = [m.copyright, m.dedication, m.epigraph, m.note, m.thanks, m.about];
+    let message = "Every page is optional, and a page left empty is left out. Write in Markdown. Pages print and export in the order below.";
+    for (;;) {
+      const field = (label: string, initial: string, maxLength = 20000) => ({ label, initial, optional: true, long: true, rows: 3, maxLength });
+      const answer = await ask({
+        title: "Front and back matter",
+        message,
+        fields: [
+          field("Copyright page (after the title page)", copyright),
+          field("Dedication", dedication),
+          field("Epigraph: a quotation, with its source on a new line", epigraph),
+          field("Author’s note (after the contents)", note),
+          field("Acknowledgments (after the last chapter)", thanks),
+          field("About the author (after the last chapter)", about),
+        ],
+        choices: [
+          { label: "Save", value: "ok" },
+          { label: "Suggest copyright text", value: "suggest" },
+        ],
+      });
+      if (!answer) return;
+      [copyright, dedication, epigraph, note, thanks, about] = answer.inputs;
+      if (answer.choice === "ok") break;
+      if (copyright.trim()) {
+        message = "The copyright page already has text. Clear it first to start from a suggestion.";
+      } else {
+        copyright = copyrightText(book.author, new Date().getFullYear());
+        message = "A suggestion is filled in. Change it to fit your book: it says the book is fiction, which is not true of every book.";
+      }
+    }
+    await store.setMatter({ copyright, dedication, epigraph, note, thanks, about });
     await refresh();
   });
 
@@ -1084,7 +1128,9 @@ export const printBook = () =>
       inPart = c.part;
       chapters.push({ id: c.id, heading: `Chapter ${c.number}: ${c.title}`, text, part, figures: get().book!.numberFigures ? c.number : null });
     }
-    const { path, title, subtitle, author, front, cover } = get().book!;
+    const { path, title, subtitle, author, front, cover, matter: written } = get().book!;
+    const { opening, intro, closing } = pages(written);
+    const withFront = matter === "both" || matter === "title";
     set({
       printing: {
         path,
@@ -1093,7 +1139,11 @@ export const printBook = () =>
         author,
         front,
         cover: matter === "none" || matter === "contents" ? "" : cover,
-        titlePage: matter === "both" || matter === "title",
+        opening: withFront ? opening : [],
+        intro: withFront ? intro : [],
+        // The end pages belong with the whole book, not with a few chapters of it.
+        closing: wanted.length === present.length ? closing : [],
+        titlePage: withFront,
         contents: matter === "both" || matter === "contents",
         chapters,
       },

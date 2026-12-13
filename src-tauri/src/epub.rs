@@ -20,6 +20,14 @@ pub struct Chapter {
     pub figures: Option<u32>,
 }
 
+/// A page before or after the story, such as a dedication. `heading` is empty when the page has none.
+pub struct Section {
+    /// Names the page: "copyright", "dedication", "epigraph", "note", "thanks" or "about".
+    pub kind: &'static str,
+    pub heading: String,
+    pub text: String,
+}
+
 pub struct Meta {
     pub title: String,
     pub subtitle: String,
@@ -28,6 +36,12 @@ pub struct Meta {
     pub front: String,
     /// A file name in the book's images.
     pub cover: String,
+    /// Pages after the title page and before the contents.
+    pub opening: Vec<Section>,
+    /// Pages after the contents and before the first chapter.
+    pub intro: Vec<Section>,
+    /// Pages after the last chapter.
+    pub closing: Vec<Section>,
 }
 
 /// Builds a book file from its parts: the file's bytes and the images that were missing.
@@ -70,11 +84,51 @@ fn picture(dest: &str, title: &str, alt: &str, known: &BTreeSet<String>, label: 
 /// Markdown as XHTML. Raw HTML is shown as text, and only safe link targets are kept.
 /// With `figures`, captions begin "Figure 2.1:", the number of the chapter and of the picture.
 fn xhtml(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>) -> String {
+    render(markdown, known, figures).0
+}
+
+/// A formula as MathML, which EPUB 3 readers show. Source that cannot be read is shown as written.
+fn mathml(tex: &str, display: bool) -> String {
+    let storage = pulldown_latex::Storage::new();
+    let config = pulldown_latex::RenderConfig {
+        display_mode: if display { pulldown_latex::config::DisplayMode::Block } else { pulldown_latex::config::DisplayMode::Inline },
+        annotation: Some(tex),
+        xml: true,
+        ..Default::default()
+    };
+    let mut out = String::new();
+    let parsed: std::result::Result<Vec<_>, _> = pulldown_latex::Parser::new(tex, &storage).collect();
+    let written = match parsed {
+        Ok(events) => pulldown_latex::push_mathml(&mut out, events.into_iter().map(Ok::<_, pulldown_latex::ParserError>), config).is_ok(),
+        Err(_) => false,
+    };
+    // XHTML has no named entities other than the five of XML.
+    let out = out.replace("&nbsp;", "&#160;");
+    if !written {
+        format!("<code>{}</code>", escape(tex))
+    } else if display {
+        format!("<span class=\"math\">{out}</span>")
+    } else {
+        out
+    }
+}
+
+/// Like `xhtml`, and says whether the text has a formula, which the book's package file must declare.
+fn render(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>) -> (String, bool) {
+    let mut math = false;
     let mut events: Vec<Event> = Vec::new();
     let mut image: Option<(String, String, String)> = None;
     let mut count = 0;
-    for event in Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH) {
+    for event in Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_MATH) {
         match event {
+            Event::InlineMath(tex) if image.is_none() => {
+                math = true;
+                events.push(Event::Html(CowStr::from(mathml(&tex, false))));
+            }
+            Event::DisplayMath(tex) if image.is_none() => {
+                math = true;
+                events.push(Event::Html(CowStr::from(mathml(&tex, true))));
+            }
             Event::Start(Tag::Image { dest_url, title, .. }) => image = Some((dest_url.to_string(), title.to_string(), String::new())),
             Event::End(TagEnd::Image) => {
                 if let Some((dest, title, alt)) = image.take() {
@@ -102,7 +156,7 @@ fn xhtml(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>) -> Stri
     }
     let mut out = String::new();
     html::push_html(&mut out, events.into_iter());
-    out
+    (out, math)
 }
 
 fn page(title: &str, body: &str) -> String {
@@ -132,7 +186,51 @@ figure { margin: 1em 0; text-align: center; }\n\
 .author { margin-top: 3em; font-size: 1.1em; }\n\
 .front { margin-top: 20%; text-align: center; font-style: italic; }\n\
 .cover { text-align: center; margin: 0; }\n\
-.part { margin-top: 35%; }\n";
+.part { margin-top: 35%; }\n\
+.matter { margin-top: 3em; text-align: center; font-style: italic; break-inside: avoid; page-break-inside: avoid; }\n\
+.matter p { text-align: center; }\n\
+.matter.copyright { margin-top: 2em; font-size: 0.85em; font-style: normal; text-align: left; }\n\
+.matter.copyright p { text-align: left; }\n\
+.matter.note, .matter.thanks, .matter.about { margin-top: 0; font-style: normal; text-align: left; break-inside: auto; page-break-inside: auto; }\n\
+.matter.note p, .matter.thanks p, .matter.about p { text-align: justify; }\n\
+nav ol { list-style: none; padding: 0; margin: 0; }\n\
+nav ol ol { padding-left: 1.2em; }\n\
+nav li { margin: 0.4em 0; }\n\
+nav a { text-decoration: none; color: inherit; }\n\
+.math { display: block; text-align: center; margin: 1em 0; }\n";
+
+/// One page of front or back matter, as the body of an XHTML page, and whether it has a formula.
+fn matter_page(section: &Section, known: &BTreeSet<String>) -> (String, bool) {
+    let (text, math) = render(&section.text, known, None);
+    let heading = if section.heading.is_empty() { String::new() } else { format!("<h1>{}</h1>\n", escape(&section.heading)) };
+    (format!("<div class=\"matter {}\">{heading}{text}</div>\n", section.kind), math)
+}
+
+/// Adds the pages of `list` to the package, numbering their files from `first`. Returns the next number.
+fn add_matter(
+    list: &[Section],
+    first: usize,
+    known: &BTreeSet<String>,
+    add: &mut impl FnMut(&str, &[u8], SimpleFileOptions) -> Result<()>,
+    out: (&mut String, &mut String, &mut String),
+) -> Result<usize> {
+    let (manifest, spine, toc) = out;
+    let mut n = first;
+    for section in list {
+        let file = format!("m{n}.xhtml");
+        let (body, math) = matter_page(section, known);
+        let title = if section.heading.is_empty() { section.kind } else { &section.heading };
+        add(&format!("OEBPS/{file}"), page(title, &body).as_bytes(), SimpleFileOptions::default())?;
+        let properties = if math { " properties=\"mathml\"" } else { "" };
+        manifest.push_str(&format!("<item id=\"m{n}\" href=\"{file}\" media-type=\"application/xhtml+xml\"{properties}/>\n"));
+        spine.push_str(&format!("<itemref idref=\"m{n}\"/>\n"));
+        if !section.heading.is_empty() {
+            toc.push_str(&format!("<li><a href=\"{file}\">{}</a></li>\n", escape(&section.heading)));
+        }
+        n += 1;
+    }
+    Ok(n)
+}
 
 fn identifier(meta: &Meta) -> String {
     // Stable for a book, so a reader treats a new export as the same book.
@@ -150,6 +248,10 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
     }
     // Images: the ones the text uses, and the cover.
     let mut wanted: BTreeSet<String> = chapters.iter().flat_map(|c| images::used_in(&c.text)).collect();
+    wanted.extend(images::used_in(&meta.front));
+    for section in meta.opening.iter().chain(&meta.intro).chain(&meta.closing) {
+        wanted.extend(images::used_in(&section.text));
+    }
     if !meta.cover.is_empty() {
         wanted.insert(meta.cover.clone());
     }
@@ -209,6 +311,10 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
     spine.push_str("<itemref idref=\"title\"/>\n");
 
     let mut toc = String::new();
+    let mut next = add_matter(&meta.opening, 1, &known, &mut add, (&mut manifest, &mut spine, &mut toc))?;
+    // The contents is a page of the book, here, as well as the reading app's own list.
+    spine.push_str("<itemref idref=\"nav\"/>\n");
+    next = add_matter(&meta.intro, next, &known, &mut add, (&mut manifest, &mut spine, &mut toc))?;
     let mut open = false;
     for (i, chapter) in chapters.iter().enumerate() {
         if let Some(part) = &chapter.part {
@@ -224,15 +330,18 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
             open = true;
         }
         let file = format!("ch{}.xhtml", i + 1);
-        let body = format!("<h1>{}</h1>\n{}", escape(&chapter.heading), xhtml(&chapter.text, &known, chapter.figures));
+        let (text, math) = render(&chapter.text, &known, chapter.figures);
+        let body = format!("<h1>{}</h1>\n{text}", escape(&chapter.heading));
         add(&format!("OEBPS/{file}"), page(&chapter.heading, &body).as_bytes(), deflated)?;
-        manifest.push_str(&format!("<item id=\"ch{0}\" href=\"{file}\" media-type=\"application/xhtml+xml\"/>\n", i + 1));
+        let properties = if math { " properties=\"mathml\"" } else { "" };
+        manifest.push_str(&format!("<item id=\"ch{0}\" href=\"{file}\" media-type=\"application/xhtml+xml\"{properties}/>\n", i + 1));
         spine.push_str(&format!("<itemref idref=\"ch{}\"/>\n", i + 1));
         toc.push_str(&format!("<li><a href=\"{file}\">{}</a></li>\n", escape(&chapter.heading)));
     }
     if open {
         toc.push_str("</ol></li>\n");
     }
+    add_matter(&meta.closing, next, &known, &mut add, (&mut manifest, &mut spine, &mut toc))?;
 
     for (i, (name, bytes, mime)) in found.iter().enumerate() {
         add(&format!("OEBPS/images/{name}"), bytes, deflated)?;
@@ -264,7 +373,7 @@ mod tests {
     use std::io::Read;
 
     fn meta() -> Meta {
-        Meta { title: "A & B".into(), subtitle: "".into(), author: "Ann".into(), front: "For <Bo>.".into(), cover: "cover.png".into() }
+        Meta { title: "A & B".into(), subtitle: "".into(), author: "Ann".into(), front: "For <Bo>.".into(), cover: "cover.png".into(), opening: vec![], intro: vec![], closing: vec![] }
     }
 
     fn read(zip: &[u8], name: &str) -> String {
@@ -305,9 +414,35 @@ mod tests {
         assert!(read(&zip, "OEBPS/title.xhtml").contains("A &amp; B") && read(&zip, "OEBPS/title.xhtml").contains("For &lt;Bo&gt;."));
         let opf = read(&zip, "OEBPS/content.opf");
         assert!(opf.contains("properties=\"cover-image\"") && opf.contains("<dc:creator>Ann</dc:creator>") && opf.contains("2026-12-06T00:00:00Z"));
+        let opf = read(&zip, "OEBPS/content.opf");
+        let spine = &opf[opf.find("<spine>").unwrap()..];
+        assert!(spine.find("idref=\"title\"").unwrap() < spine.find("idref=\"nav\"").unwrap() && spine.find("idref=\"nav\"").unwrap() < spine.find("idref=\"ch1\"").unwrap(), "the contents is a page before the first chapter: {spine}");
         assert!(read(&zip, "OEBPS/nav.xhtml").contains("ch1.xhtml") && read(&zip, "OEBPS/nav.xhtml").contains("Part I: Start"));
         assert!(read(&zip, "OEBPS/part1.xhtml").contains("Part I: Start"));
         assert_eq!(archive.by_name("OEBPS/images/a.png").unwrap().size(), 3);
+    }
+
+    #[test]
+    fn writes_formulas_as_mathml() {
+        let known = BTreeSet::new();
+        let (html, math) = render("Mass $E = mc^2$ here.\n\n$$\\text{path: } \\quad c^2 dt^2 - dx^2 = 0$$\n\nCosts $5 and $10.", &known, None);
+        assert!(math && html.contains("<math") && html.contains("xmlns=\"http://www.w3.org/1998/Math/MathML\""), "{html}");
+        assert!(html.contains("<span class=\"math\"><math") && html.contains("display=\"block\""), "{html}");
+        assert!(html.contains("<msup>") && !html.contains("&nbsp;") && !html.contains("<p><div"), "{html}");
+        assert!(html.contains("Costs $5 and $10."), "{html}");
+        let (plain, none) = render("No formulas, only $5.", &known, None);
+        assert!(!none && !plain.contains("<math"), "{plain}");
+        let (bad, _) = render("$\\frac{1$", &known, None);
+        assert!(bad.contains("frac"), "{bad}");
+    }
+
+    #[test]
+    fn declares_chapters_with_formulas() {
+        let chapters = [Chapter { heading: "One".into(), part: None, text: "$x^2$".into(), figures: None }, Chapter { heading: "Two".into(), part: None, text: "none".into(), figures: None }];
+        let load = |name: &str| Err(Error::NotFound(name.into()));
+        let (zip, _) = build(&meta(), &chapters, &load, "2026-12-06T00:00:00Z").unwrap();
+        let opf = read(&zip, "OEBPS/content.opf");
+        assert!(opf.contains("href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\" properties=\"mathml\"") && !opf.contains("href=\"ch2.xhtml\" media-type=\"application/xhtml+xml\" properties"), "{opf}");
     }
 
     #[test]

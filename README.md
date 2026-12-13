@@ -179,6 +179,10 @@ generated 150,000-word book.
 
 Misspelled words are underlined while you write, using your system's dictionaries and language. Right-click a word for suggestions. Switch it off with **Check spelling** in the Aa menu. On Linux the dictionaries come from Enchant, so install one for your language (for example `hunspell-en_us`); without one nothing is underlined.
 
+## Front and back matter
+
+**⋯ → Front and back matter…** (in the sidebar) adds optional pages, each written in Markdown and left out when empty: a **copyright page** (a **Suggest copyright text** button fills in a start with your name and the year, which is written for fiction and should be changed for other books), a **dedication**, an **epigraph**, an **author's note**, **acknowledgments** and **about the author**. They go in the order of a printed book: copyright, dedication and epigraph after the title page; the author's note after the contents; acknowledgments and about the author after the last chapter. They are in print, the EPUB, the Word file and the exported Markdown, and the ones with headings are in the contents. Printing a few chapters leaves out the pages at the end. In the Word file, dedication and epigraph are not centred; set that in Word. They are kept in `book.json`.
+
 ## Printing part of the book
 
 **Print / PDF** asks which chapters to include. Leave it as `all`, or write a range by the chapter numbers in the sidebar: `1-4`, `2-6`, `7-` (from 7 to the end), or several at once such as `1-3, 5, 8-10`.
@@ -220,6 +224,10 @@ Print, EPUB and the exported Markdown show each part's title before its first ch
 Under **Notes** in the sidebar, besides World notes, Timeline and To do, you can add **Characters**, **Places** and **Other notes**. Each has its own page, starting from a short template for characters and places. Titles must be different from each other and cannot contain `[`, `]` or `|`. A note's **⋯** menu above the text renames or deletes it; a deleted note's file goes to the book's `trash` folder.
 
 Write `[[Ann Lee]]` in a chapter or note to link to that note, or `[[Ann Lee|the captain]]` to show other words. In the preview the link opens the note; in the editor, Ctrl+click (Cmd+click on a Mac) opens it. The **Link** menu inserts one at the cursor, using any words you have selected as the words shown. A link to a note that does not exist is shown greyed out. A note's **Linked from** menu lists the chapters that link to it. When you rename a note you can choose **Rename and update links**: links elsewhere follow the new name, and each changed text is kept in its history. Printing, EPUB and Markdown export show only the words of a link.
+
+## Formulas
+
+Write LaTeX between dollar signs: `$E = mc^2$` in a line, or `$$ ... $$` for a centred formula (on lines of its own, or in one line). There must be no space just after the opening or just before the closing single `$`, so prices such as "$5 and $10" stay text; use `\$` for a dollar sign next to a formula. The preview and printing use KaTeX, whose fonts are bundled, so it works offline. The EPUB export writes MathML, which EPUB 3 readers draw (an old reader may show nothing). Read aloud skips formulas. The Word export does not convert them: they stay as the typed LaTeX. A formula that cannot be read is shown as typed, in red.
 
 ## Export as Word
 

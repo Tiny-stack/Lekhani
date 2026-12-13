@@ -64,6 +64,11 @@ fn build(folder: &Path) -> Result<Book> {
         fs::write(folder.join("images").join(name), bytes)?;
     }
     book.set_front(SUBTITLE, AUTHOR, FRONT, "cover.png")?;
+    book.set_matter(crate::book::Matter {
+        copyright: "Copyright © The Lekhani project. Released under the MIT License.".into(),
+        dedication: "For everyone with a book still to write.".into(),
+        ..Default::default()
+    })?;
     let mut last: Option<String> = None;
     for (part, title, text) in CHAPTERS {
         let id = book.create_chapter(title, last.as_deref())?;

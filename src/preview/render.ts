@@ -1,8 +1,9 @@
 import DOMPurify from "dompurify";
 import MarkdownIt from "markdown-it";
 import { parseTarget } from "./images";
+import { mathPlugin, showMath } from "./math";
 
-const md = new MarkdownIt({ html: true, linkify: false, typographer: false });
+const md = new MarkdownIt({ html: true, linkify: false, typographer: false }).use(mathPlugin);
 
 interface Env {
   /** The id of the note a link names, if there is one. */
@@ -111,5 +112,6 @@ export function renderMarkdown(
       }
     }
   }
+  showMath(box); // after sanitizing: what KaTeX writes is its own, and needs the styles the sanitizer removes
   return box.innerHTML;
 }

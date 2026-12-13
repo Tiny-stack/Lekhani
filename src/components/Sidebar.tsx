@@ -92,6 +92,7 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
         <Menu label="⋯" title="Import, open or create a book" className="actions-menu">
           <button onClick={(e) => { closeMenu(e); void app.editGoals(); }}>Writing goals…</button>
           <button onClick={(e) => { closeMenu(e); void app.editFront(); }}>Title page…</button>
+          <button onClick={(e) => { closeMenu(e); void app.editMatter(); }} title="Copyright, dedication, epigraph, author’s note, acknowledgments, about the author">Front and back matter…</button>
           <button onClick={(e) => { closeMenu(e); void app.addPart(); }}>New part…</button>
           <button onClick={(e) => { closeMenu(e); void app.importChapters(); }}>Import chapters…</button>
           <button onClick={(e) => { closeMenu(e); void app.setNumberFigures(!book?.numberFigures); }} title="Captions begin Figure 2.1, 2.2… within each chapter">{book?.numberFigures ? "Stop numbering figures" : "Number figures"}</button>

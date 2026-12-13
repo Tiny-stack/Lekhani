@@ -2,6 +2,19 @@
 
 **⋯ → Title page…** sets a **subtitle**, an **author**, an optional **cover picture** and **front matter**, such as a dedication or a copyright line written in Markdown. These start every printed copy and export.
 
+**⋯ → Front and back matter…** adds the pages a published book usually has. Every one is optional, written in Markdown, and left out when empty:
+
+| Page | Where it goes |
+|---|---|
+| **Copyright page** | after the title page. **Suggest copyright text** fills in a starting point with your name and the year, which you should change to fit your book |
+| **Dedication** | after the copyright page, centred |
+| **Epigraph** | a quotation, with its source on a new line, centred |
+| **Author’s note** | after the contents, before the first chapter, under its own heading |
+| **Acknowledgments** | after the last chapter |
+| **About the author** | after the last chapter. A picture can go in it like in any chapter |
+
+They are in print, the EPUB, the Word file and the exported Markdown, each on its own page, and the ones with headings are in the contents. Printing only some chapters leaves out the pages at the end. This guide has a copyright page and a dedication you can look at on the printed title pages.
+
 ## Print or save as a PDF
 
 **Print / PDF** at the bottom of the sidebar asks which chapters to include. Leave it as `all`, or write a range by the numbers in the sidebar: `1-4`, `2-6`, `7-` (from 7 to the end), or several such as `1-3, 5, 8-10`. A **Front pages** choice adds the cover, title page and contents before the chapters. The system's print window then lets you print, or choose "Save as PDF".
@@ -18,7 +31,7 @@ The contents list has no page numbers.
 
 In the Word file, the contents page is a field: when you open it, Word asks whether to update fields. Say yes to fill in the page numbers. Its pages are A4; change it in Word if you need Letter. WebP pictures cannot go into a Word file, and Lekhani tells you which.
 
-Parts, scene breaks, figure numbers, links and captions all carry over. Your comments never do.
+Parts, scene breaks, figure numbers, links and captions all carry over. Your comments never do. Formulas are drawn in print and in the EPUB, but a Word file has them as the LaTeX text you typed, for you to set by hand.
 
 ## Check before you send
 

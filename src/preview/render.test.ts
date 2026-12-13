@@ -101,3 +101,41 @@ describe("placed and numbered pictures", () => {
     expect(numbered).toContain("<figcaption>Figure 4.2: Two</figcaption>");
   });
 });
+
+describe("formulas", () => {
+  const html = (text: string) => renderMarkdown(text, (n) => n);
+
+  it("draws a formula alone, written with $$, and keeps its source line", () => {
+    const out = html("Before.\n\n$$\\text{For any path: } \\quad c^2\\,dt^2 - dx^2 = 0$$\n\nAfter.");
+    expect(out).toContain("katex-display");
+    expect(out).toContain('<div class="math-block" data-line="2" data-end="3">');
+    expect(out).not.toContain("$$");
+    expect(out).toContain("<p");
+  });
+
+  it("draws a formula that runs over several lines", () => {
+    const out = html("$$\nx^2 +\ny^2 = z^2\n$$\n");
+    expect(out).toContain("katex-display");
+    expect(out).toContain('data-line="0" data-end="4"');
+  });
+
+  it("draws a formula in a line, and $$ in the middle of a paragraph", () => {
+    const out = html("Mass is $E = mc^2$ and so $$a^2$$ too.");
+    expect(out.match(/class="katex"/g)).toHaveLength(2);
+    expect(out).toContain("Mass is ");
+  });
+
+  it("leaves money and escaped dollar signs alone", () => {
+    expect(html("It costs $5 and $10, or \\$x\\$.")).toBe("<p data-line=\"0\" data-end=\"1\">It costs $5 and $10, or $x$.</p>\n");
+    expect(html("Just a lone $ here.")).not.toContain("katex");
+    expect(html("`$x$` in code")).toContain("<code>$x$</code>");
+  });
+
+  it("shows a formula that cannot be read as written, and cannot run anything", () => {
+    const bad = html("$\\frac{1$ and $\\badcommand$");
+    expect(bad).toContain("math-error");
+    expect(bad).toContain("$\\badcommand$");
+    const sneaky = html('$\\href{javascript:alert(1)}{x}$ $\\includegraphics{a.png}$ <script>alert(1)</script>');
+    expect(sneaky).not.toMatch(/<script|<a |href=|<img/);
+  });
+});

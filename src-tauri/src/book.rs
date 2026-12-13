@@ -35,9 +35,51 @@ const NOTE_NAMES: [(&str, &str); 3] = [("world", "World notes"), ("timeline", "T
 /// The kinds of note a writer can add: they head the story bible.
 const KINDS: [&str; 3] = ["character", "place", "note"];
 
+/// Optional pages around the story. Each is Markdown, and empty means the book has none.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Matter {
+    #[serde(default)]
+    pub copyright: String,
+    #[serde(default)]
+    pub dedication: String,
+    #[serde(default)]
+    pub epigraph: String,
+    /// The author's note, before the first chapter.
+    #[serde(default)]
+    pub note: String,
+    /// Acknowledgments, after the last chapter.
+    #[serde(default)]
+    pub thanks: String,
+    /// About the author, after the last chapter.
+    #[serde(default)]
+    pub about: String,
+}
+
+impl Matter {
+    fn is_empty(&self) -> bool {
+        *self == Matter::default()
+    }
+
+    /// The pages, in the order of a printed book: those after the title page, those after the
+    /// contents, and those at the end. Pages left empty are left out.
+    pub fn sections(&self) -> (Vec<epub::Section>, Vec<epub::Section>, Vec<epub::Section>) {
+        let make = |kind: &'static str, heading: &str, text: &str| {
+            (!text.trim().is_empty()).then(|| epub::Section { kind, heading: heading.to_string(), text: text.to_string() })
+        };
+        (
+            [make("copyright", "", &self.copyright), make("dedication", "", &self.dedication), make("epigraph", "", &self.epigraph)].into_iter().flatten().collect(),
+            [make("note", "Author’s Note", &self.note)].into_iter().flatten().collect(),
+            [make("thanks", "Acknowledgments", &self.thanks), make("about", "About the Author", &self.about)].into_iter().flatten().collect(),
+        )
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Settings {
+    #[serde(default, skip_serializing_if = "Matter::is_empty")]
+    matter: Matter,
     chapter_start: u32,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     subtitle: String,
@@ -65,6 +107,8 @@ struct Settings {
 
 const LONGEST_NAME: usize = 200;
 const LONGEST_FRONT: usize = 5000;
+/// The most characters in one of the pages around the story.
+const LONGEST_MATTER: usize = 20_000;
 
 /// What a chapter's status may be; empty means none.
 const STATUSES: [&str; 4] = ["idea", "draft", "revising", "final"];
@@ -146,6 +190,7 @@ pub struct BookInfo {
     pub subtitle: String,
     pub author: String,
     pub front: String,
+    pub matter: Matter,
     pub cover: String,
     pub number_figures: bool,
     pub daily_goal: u32,
@@ -346,6 +391,7 @@ impl Book {
             subtitle: m.settings.subtitle,
             author: m.settings.author,
             front: m.settings.front,
+            matter: m.settings.matter,
             cover: m.settings.cover,
             number_figures: m.settings.number_figures,
             daily_goal: m.settings.daily_goal,
@@ -379,6 +425,28 @@ impl Book {
             m.settings.author = author.replace(['\n', '\r'], " ");
             m.settings.front = front.to_string();
             m.settings.cover = cover.to_string();
+            Ok(())
+        })
+    }
+
+    /// The optional pages around the story: copyright, dedication, epigraph, author's note,
+    /// acknowledgments and about the author.
+    pub fn set_matter(&self, matter: Matter) -> Result<()> {
+        let trim = |text: String| text.trim().to_string();
+        let matter = Matter {
+            copyright: trim(matter.copyright),
+            dedication: trim(matter.dedication),
+            epigraph: trim(matter.epigraph),
+            note: trim(matter.note),
+            thanks: trim(matter.thanks),
+            about: trim(matter.about),
+        };
+        let pages = [&matter.copyright, &matter.dedication, &matter.epigraph, &matter.note, &matter.thanks, &matter.about];
+        if pages.iter().any(|text| text.chars().count() > LONGEST_MATTER) {
+            return Err(Error::Invalid(format!("a page can have at most {LONGEST_MATTER} characters")));
+        }
+        self.update(|m| {
+            m.settings.matter = matter;
             Ok(())
         })
     }
@@ -655,6 +723,16 @@ impl Book {
         if !s.front.is_empty() {
             out.push_str(&format!("\n{}\n", s.front));
         }
+        let (opening, intro, closing) = s.matter.sections();
+        let page = |out: &mut String, section: &epub::Section| {
+            if !section.heading.is_empty() {
+                out.push_str(&format!("\n## {}\n", section.heading));
+            }
+            out.push_str(&format!("\n{}\n", section.text.trim()));
+        };
+        for section in opening.iter().chain(&intro) {
+            page(&mut out, section);
+        }
         let mut previous: Option<&Entry> = None;
         for (c, number) in m.chapters.iter().zip(m.settings.chapter_start..) {
             let text = self.current(&c.id).map_err(|e| match e {
@@ -673,6 +751,9 @@ impl Book {
             if !text.is_empty() {
                 out.push_str(&format!("\n{text}\n"));
             }
+        }
+        for section in &closing {
+            page(&mut out, section);
         }
         Ok(out)
     }
@@ -763,12 +844,16 @@ impl Book {
             chapters.push(epub::Chapter { heading: format!("Chapter {number}: {}", c.title), text, part, figures: m.settings.number_figures.then_some(number) });
         }
         let s = &m.settings;
+        let (opening, intro, closing) = s.matter.sections();
         let meta = epub::Meta {
             title: m.title.clone(),
             subtitle: s.subtitle.clone(),
             author: s.author.clone(),
             front: s.front.clone(),
             cover: s.cover.clone(),
+            opening,
+            intro,
+            closing,
         };
         let modified = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
         let (bytes, missing) = build(&meta, &chapters, &|name| images::load(&self.root, name), &modified)?;
@@ -799,6 +884,10 @@ impl Book {
         }
         let s = self.load()?.settings;
         used.extend(images::used_in(&s.front));
+        let (opening, intro, closing) = s.matter.sections();
+        for section in opening.iter().chain(&intro).chain(&closing) {
+            used.extend(images::used_in(&section.text));
+        }
         if !s.cover.is_empty() {
             used.insert(s.cover);
         }

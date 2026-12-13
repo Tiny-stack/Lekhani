@@ -712,3 +712,89 @@ fn real_book_timings() {
         println!("save {i}: {:?}", t.elapsed());
     }
 }
+
+fn matter() -> Matter {
+    Matter {
+        copyright: "Copyright © 2026 Ann".into(),
+        dedication: "For Bo.".into(),
+        epigraph: "*To be.*\n\n— Someone".into(),
+        note: "Why I wrote this.".into(),
+        thanks: "Thank you, all.".into(),
+        about: "Ann writes.".into(),
+    }
+}
+
+#[test]
+fn the_pages_around_the_story_are_kept_and_checked() {
+    let (_dir, book) = new_book();
+    assert_eq!(book.info().unwrap().matter, Matter::default());
+    assert!(!std::fs::read_to_string(book.root.join("book.json")).unwrap().contains("matter"));
+    book.set_matter(Matter { dedication: "  For Bo.\n\n".into(), ..Matter::default() }).unwrap();
+    assert_eq!(Book::open(&book.root).unwrap().info().unwrap().matter.dedication, "For Bo.");
+    assert!(book.set_matter(Matter { note: "x".repeat(20_001), ..Matter::default() }).is_err());
+    assert_eq!(book.info().unwrap().matter.dedication, "For Bo.", "a refused change leaves the pages as they were");
+    book.set_matter(Matter::default()).unwrap();
+    assert!(!std::fs::read_to_string(book.root.join("book.json")).unwrap().contains("matter"));
+}
+
+#[test]
+fn the_pages_are_in_the_order_of_a_printed_book() {
+    let (opening, intro, closing) = matter().sections();
+    let names = |list: &[epub::Section]| list.iter().map(|s| (s.kind, s.heading.clone())).collect::<Vec<_>>();
+    assert_eq!(names(&opening), [("copyright", String::new()), ("dedication", String::new()), ("epigraph", String::new())]);
+    assert_eq!(names(&intro), [("note", "Author’s Note".to_string())]);
+    assert_eq!(names(&closing), [("thanks", "Acknowledgments".to_string()), ("about", "About the Author".to_string())]);
+    let (a, b, c) = Matter { dedication: "  \n".into(), ..Matter::default() }.sections();
+    assert!(a.is_empty() && b.is_empty() && c.is_empty(), "white space alone is no page");
+}
+
+#[test]
+fn the_pages_are_exported_around_the_chapters() {
+    let (dir, book) = new_book();
+    add(&book, &["One"]);
+    book.set_matter(matter()).unwrap();
+    let out = dir.path().join("out.md");
+    book.export_markdown(&out).unwrap();
+    let text = std::fs::read_to_string(out).unwrap();
+    let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("{needle} is missing from {text}"));
+    let order = ["Copyright © 2026 Ann", "For Bo.", "— Someone", "## Author’s Note", "## Chapter 1: One", "## Acknowledgments", "## About the Author"];
+    assert!(order.windows(2).all(|w| at(w[0]) < at(w[1])), "{text}");
+
+    let file = dir.path().join("out.epub");
+    book.export_epub(&file).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(file).unwrap()).unwrap();
+    let mut read = |name: &str| {
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut s).unwrap();
+        s
+    };
+    let opf = read("OEBPS/content.opf");
+    let spine = &opf[opf.find("<spine>").unwrap()..];
+    let order = ["idref=\"title\"", "idref=\"m1\"", "idref=\"m2\"", "idref=\"m3\"", "idref=\"nav\"", "idref=\"m4\"", "idref=\"ch1\"", "idref=\"m5\"", "idref=\"m6\""];
+    let pos = |needle: &str| spine.find(needle).unwrap_or_else(|| panic!("{needle} is missing from {spine}"));
+    assert!(order.windows(2).all(|w| pos(w[0]) < pos(w[1])), "{spine}");
+    assert!(read("OEBPS/m2.xhtml").contains("class=\"matter dedication\"") && read("OEBPS/m2.xhtml").contains("For Bo."));
+    assert!(read("OEBPS/m4.xhtml").contains("<h1>Author’s Note</h1>"));
+    let nav = read("OEBPS/nav.xhtml");
+    let toc = |needle: &str| nav.find(needle).unwrap_or_else(|| panic!("{needle} is missing from {nav}"));
+    assert!(toc("m4.xhtml") < toc("ch1.xhtml") && toc("ch1.xhtml") < toc("m5.xhtml") && toc("m5.xhtml") < toc("m6.xhtml"), "{nav}");
+    assert!(!nav.contains("m1.xhtml") && !nav.contains("m2.xhtml"), "pages without a heading are not in the contents");
+
+    let word = dir.path().join("out.docx");
+    book.export_docx(&word).unwrap();
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(word).unwrap()).unwrap();
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut archive.by_name("word/document.xml").unwrap(), &mut xml).unwrap();
+    let order = ["Copyright © 2026 Ann", "For Bo.", "Contents", "Author’s Note", "Why I wrote this.", "Chapter 1: One", "Acknowledgments", "About the Author"];
+    let at = |needle: &str| xml.rfind(needle).unwrap_or_else(|| panic!("{needle} is missing"));
+    assert!(order.windows(2).all(|w| at(w[0]) < at(w[1])));
+}
+
+#[test]
+fn a_picture_in_one_of_the_pages_is_in_use() {
+    let (_dir, book) = new_book();
+    let name = book.add_image_bytes(b"\x89PNG\r\n\x1a\nabout").unwrap();
+    assert_eq!(book.unused_images().unwrap().len(), 1);
+    book.set_matter(Matter { about: format!("![me](images/{name})"), ..Matter::default() }).unwrap();
+    assert!(book.unused_images().unwrap().is_empty());
+}

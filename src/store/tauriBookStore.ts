@@ -9,6 +9,7 @@ export const tauriBookStore: BookStore = {
   setGoals: (daily, target, deadline) => invoke("set_goals", { daily, target, deadline }),
   recordProgress: (today, total) => invoke("record_progress", { today, total }),
   setFront: (subtitle, author, front, cover) => invoke("set_front", { subtitle, author, front, cover }),
+  setMatter: (matter) => invoke("set_matter", { matter }),
   renameBook: (title) => invoke("rename_book", { title }),
   setChapterStart: (start) => invoke("set_chapter_start", { start }),
   importChapters: () => invoke("import_chapters"),
