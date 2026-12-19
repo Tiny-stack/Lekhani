@@ -28,6 +28,13 @@ pub struct Section {
     pub text: String,
 }
 
+impl Section {
+    /// Whether each line is kept as typed. Prose pages join wrapped lines, as chapters do.
+    pub fn keeps_lines(&self) -> bool {
+        matches!(self.kind, "copyright" | "dedication" | "epigraph")
+    }
+}
+
 pub struct Meta {
     pub title: String,
     pub subtitle: String,
@@ -115,6 +122,11 @@ fn mathml(tex: &str, display: bool) -> String {
 
 /// Like `xhtml`, and says whether the text has a formula, which the book's package file must declare.
 fn render(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>) -> (String, bool) {
+    render_lines(markdown, known, figures, false)
+}
+
+/// `render`, where with `lines` every line break typed is kept, as verse and addresses need.
+fn render_lines(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>, lines: bool) -> (String, bool) {
     let mut math = false;
     let mut events: Vec<Event> = Vec::new();
     let mut image: Option<(String, String, String)> = None;
@@ -146,6 +158,7 @@ fn render(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>) -> (St
             }
             Event::SoftBreak | Event::HardBreak if image.is_some() => {}
             Event::Html(text) | Event::InlineHtml(text) => events.push(Event::Text(text)),
+            Event::SoftBreak if lines => events.push(Event::HardBreak),
             Event::Start(Tag::Link { link_type, dest_url, title, id }) => {
                 let safe = ["http://", "https://", "mailto:", "#"].iter().any(|p| dest_url.starts_with(p));
                 let dest_url = if safe { dest_url } else { CowStr::from("#") };
@@ -201,7 +214,7 @@ nav a { text-decoration: none; color: inherit; }\n\
 
 /// One page of front or back matter, as the body of an XHTML page, and whether it has a formula.
 fn matter_page(section: &Section, known: &BTreeSet<String>) -> (String, bool) {
-    let (text, math) = render(&section.text, known, None);
+    let (text, math) = render_lines(&section.text, known, None, section.keeps_lines());
     let heading = if section.heading.is_empty() { String::new() } else { format!("<h1>{}</h1>\n", escape(&section.heading)) };
     (format!("<div class=\"matter {}\">{heading}{text}</div>\n", section.kind), math)
 }
@@ -449,5 +462,12 @@ mod tests {
     fn refuses_a_book_without_chapters() {
         let load = |_: &str| Err(Error::NotFound(String::new()));
         assert!(build(&meta(), &[], &load, "x").is_err());
+    }
+
+    #[test]
+    fn keeps_the_lines_of_verse_but_not_of_prose() {
+        let page = |kind| matter_page(&Section { kind, heading: String::new(), text: "One\ntwo".into() }, &BTreeSet::new()).0;
+        assert!(page("epigraph").contains("One<br />"));
+        assert!(!page("thanks").contains("<br"));
     }
 }

@@ -1,7 +1,7 @@
 import { Fragment, useMemo } from "react";
 import { imageUrl, useApp } from "../bookApp";
 import { findNote } from "../notesIndex";
-import type { Page } from "../matter";
+import { keepsLines, type Page } from "../matter";
 import { renderMarkdown } from "../preview/render";
 
 /** The book, hidden on screen and shown only on paper. */
@@ -11,12 +11,12 @@ export function PrintBook() {
   const html = useMemo(
     () => {
       if (!book) return null;
-      const render = (text: string, figures?: number) => renderMarkdown(text, (name) => imageUrl(book.path, name), (title) => findNote(title, notes)?.id, figures);
+      const render = (text: string, figures?: number, lines?: boolean) => renderMarkdown(text, (name) => imageUrl(book.path, name), (title) => findNote(title, notes)?.id, figures, lines);
       return {
         front: render(book.front),
-        opening: book.opening.map((p) => render(p.text)),
-        intro: book.intro.map((p) => render(p.text)),
-        closing: book.closing.map((p) => render(p.text)),
+        opening: book.opening.map((p) => render(p.text, undefined, keepsLines(p.kind))),
+        intro: book.intro.map((p) => render(p.text, undefined, keepsLines(p.kind))),
+        closing: book.closing.map((p) => render(p.text, undefined, keepsLines(p.kind))),
         chapters: book.chapters.map((c) => render(c.text, c.figures ?? undefined)),
       };
     },

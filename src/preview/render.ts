@@ -8,7 +8,11 @@ const md = new MarkdownIt({ html: true, linkify: false, typographer: false }).us
 interface Env {
   /** The id of the note a link names, if there is one. */
   noteId?: (title: string) => string | undefined;
+  /** Keep every line break typed, as verse and addresses need. */
+  lines?: boolean;
 }
+
+md.renderer.rules.softbreak = (_tokens, _i, _options, env) => ((env as Env).lines ? "<br>\n" : "\n");
 
 // [[Note]] or [[Note|words to show]]: a link to a note. The same rule as the Rust side.
 md.inline.ruler.before("link", "note_link", (state, silent) => {
@@ -72,8 +76,9 @@ export function renderMarkdown(
   imageUrl: (name: string) => string,
   noteId?: (title: string) => string | undefined,
   figures?: number,
+  lines?: boolean,
 ): string {
-  const clean = DOMPurify.sanitize(md.render(source, { noteId } satisfies Env), {
+  const clean = DOMPurify.sanitize(md.render(source, { noteId, lines } satisfies Env), {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],
     FORBID_ATTR: ["style", "id", "name", "srcset"], // our own style, set below, is only ever a number of percent

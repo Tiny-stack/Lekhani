@@ -15,6 +15,8 @@
 
 They are in print, the EPUB, the Word file and the exported Markdown, each on its own page, and the ones with headings are in the contents. Printing only some chapters leaves out the pages at the end. This guide has a copyright page and a dedication you can look at on the printed title pages.
 
+On the copyright page, the dedication and the epigraph, each line stays on its own line, as verse needs. Elsewhere, lines without a blank line between them join into one paragraph.
+
 ## Print or save as a PDF
 
 **Print / PDF** at the bottom of the sidebar asks which chapters to include. Leave it as `all`, or write a range by the numbers in the sidebar: `1-4`, `2-6`, `7-` (from 7 to the end), or several such as `1-3, 5, 8-10`. A **Front pages** choice adds the cover, title page and contents before the chapters. The system's print window then lets you print, or choose "Save as PDF".

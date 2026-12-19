@@ -30,3 +30,6 @@ export function copyrightText(author: string, year: number): string {
     `First edition, ${year}`
   );
 }
+
+/** The pages where each line is kept as typed. The same list as the Rust side. */
+export const keepsLines = (kind: string) => kind === "copyright" || kind === "dedication" || kind === "epigraph";

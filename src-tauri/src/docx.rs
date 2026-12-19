@@ -135,11 +135,15 @@ struct Writer<'d, 'a> {
     figures: Option<u32>,
     figure_count: u32,
     link_open: bool,
+    /// Centres every paragraph, for a dedication or an epigraph.
+    centre: bool,
+    /// Space above the next paragraph, in twentieths of a point.
+    space: u32,
 }
 
 impl<'d, 'a> Writer<'d, 'a> {
     fn new(doc: &'d mut Doc<'a>) -> Self {
-        Writer { doc, para: None, bold: 0, italic: 0, strike: 0, code: false, lists: Vec::new(), item_first: false, quote: 0, heading: None, in_code_block: false, image: None, caption: None, drawn: false, side: images::Align::Center, figures: None, figure_count: 0, link_open: false }
+        Writer { doc, para: None, bold: 0, italic: 0, strike: 0, code: false, lists: Vec::new(), item_first: false, quote: 0, heading: None, in_code_block: false, image: None, caption: None, drawn: false, side: images::Align::Center, figures: None, figure_count: 0, link_open: false, centre: false, space: 0 }
     }
 
     fn open(&mut self) {
@@ -147,7 +151,7 @@ impl<'d, 'a> Writer<'d, 'a> {
             return;
         }
         let depth = self.lists.len();
-        let mut para = Para { style: "Normal".into(), num: None, indent: 0, centre: false, break_before: std::mem::take(&mut self.doc.break_next), runs: String::new() };
+        let mut para = Para { style: "Normal".into(), num: None, indent: 0, centre: self.centre, break_before: std::mem::take(&mut self.doc.break_next), runs: String::new() };
         if let Some(level) = self.heading {
             para.style = format!("Heading{}", (level + 2).min(6));
         } else if self.in_code_block {
@@ -175,6 +179,10 @@ impl<'d, 'a> Writer<'d, 'a> {
         }
         if let Some((id, level)) = para.num {
             props.push_str(&format!("<w:numPr><w:ilvl w:val=\"{level}\"/><w:numId w:val=\"{id}\"/></w:numPr>"));
+        }
+        let space = std::mem::take(&mut self.space);
+        if space > 0 {
+            props.push_str(&format!("<w:spacing w:before=\"{space}\"/>"));
         }
         if para.indent > 0 {
             props.push_str(&format!("<w:ind w:left=\"{}\"/>", para.indent));
@@ -451,8 +459,22 @@ fn write_section(doc: &mut Doc, section: &Section) {
         doc.body.push_str(&paragraph("Heading1", &section.heading, false, ""));
     }
     let mut w = Writer::new(doc);
+    // The same places on the page as the printed book: the copyright low, the others a third down.
+    w.space = match section.kind {
+        "copyright" => 6200,
+        "dedication" => 3400,
+        "epigraph" => 2800,
+        _ => 0,
+    };
+    if matches!(section.kind, "dedication" | "epigraph") {
+        w.centre = true;
+        w.italic = 1;
+    }
     for event in Parser::new_ext(&section.text, Options::ENABLE_STRIKETHROUGH) {
-        w.event(event);
+        match event {
+            Event::SoftBreak if section.keeps_lines() => w.event(Event::HardBreak),
+            event => w.event(event),
+        }
     }
     w.close();
 }

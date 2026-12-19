@@ -36,3 +36,4 @@ strip = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "3"
+gtk = "0.19"

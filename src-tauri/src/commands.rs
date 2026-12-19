@@ -632,7 +632,29 @@ pub fn serve_image(app: &AppHandle, url_path: &str) -> Response<Vec<u8>> {
 /// Opens the system print dialog, which can also save a PDF.
 #[tauri::command]
 pub fn print_page(window: WebviewWindow) -> Result<()> {
-    window.print().map_err(|e| Error::Io(e.to_string()))
+    print(&window).map_err(|e| Error::Io(e.to_string()))
+}
+
+/// WebKitGTK ignores the margins written in the style sheet, so they are given to the print itself.
+#[cfg(target_os = "linux")]
+fn print(window: &WebviewWindow) -> tauri::Result<()> {
+    window.with_webview(|webview| {
+        use gtk::Unit::Mm;
+        use webkit2gtk::PrintOperationExt;
+        let setup = gtk::PageSetup::new();
+        setup.set_top_margin(22.0, Mm);
+        setup.set_bottom_margin(22.0, Mm);
+        setup.set_left_margin(20.0, Mm);
+        setup.set_right_margin(20.0, Mm);
+        let operation = webkit2gtk::PrintOperation::new(&webview.inner());
+        operation.set_page_setup(&setup);
+        operation.run_dialog(None::<&gtk::Window>);
+    })
+}
+
+#[cfg(not(target_os = "linux"))]
+fn print(window: &WebviewWindow) -> tauri::Result<()> {
+    window.print()
 }
 
 /// Resolves to the path of the backup holding the current book.

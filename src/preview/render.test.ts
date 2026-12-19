@@ -139,3 +139,9 @@ describe("formulas", () => {
     expect(sneaky).not.toMatch(/<script|<a |href=|<img/);
   });
 });
+
+it("keeps every line only when asked to", () => {
+  const render = (lines?: boolean) => renderMarkdown("One\ntwo", (n) => n, undefined, undefined, lines);
+  expect(render(true)).toContain("<br>");
+  expect(render()).not.toContain("<br>");
+});

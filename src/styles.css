@@ -250,7 +250,7 @@ dialog.history[open] { display: flex; flex-direction: column; gap: 0.7rem; }
   .app > * { display: none !important; }
   .app > .print { display: block !important; font-family: var(--writing-font); font-size: 11.5pt; line-height: 1.55; }
   .print .cover { text-align: center; }
-  .print .cover img { max-width: 100%; max-height: 24cm; }
+  .print .cover img { max-width: 100%; max-height: 21cm; }
   .print .title-page { text-align: center; padding-top: 30vh; }
   .print .book-name { font-size: 2.4em; margin: 0; }
   .print .subtitle { font-size: 1.3em; font-style: italic; margin: 0.8em 0 0; }
@@ -263,6 +263,7 @@ dialog.history[open] { display: flex; flex-direction: column; gap: 0.7rem; }
   .print .matter.epigraph { padding-top: 5cm; }
   .print .contents ol { list-style: none; padding: 0; margin: 0 auto; max-width: 28em; }
   .print .contents li { padding: 0.3em 0; }
+  .print .contents a { text-decoration: none; }
   .print .contents li.starts-part { padding-top: 1em; }
   .print .part-name { display: block; margin-bottom: 0.3em; }
   .print .part-page { text-align: center; padding-top: 35vh; }
