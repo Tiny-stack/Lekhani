@@ -22,7 +22,7 @@ import { plainLine } from "./speech/text";
 import { flatten, itemId } from "./parts";
 import { scenes } from "./scenes";
 import { reader, readAloud, saveAudio } from "./speech/readAloud";
-import { setView, useView, zoom, type Mode } from "./view";
+import { setView, toggleFullscreen, useView, zoom, type Mode } from "./view";
 
 const FORMATS: [Format, string, string, string][] = [
   ["bold", "B", "Bold (Ctrl+B)", "bold"],
@@ -57,7 +57,7 @@ export default function App() {
   const note = fixedNote ?? bibleNote;
   /** Heading of whatever is open, chapter or note. */
   const heading = chapter ? `Chapter ${chapter.number}: ${chapter.title}` : note?.title;
-  const { mode, sidebar, focus } = useView();
+  const { mode, sidebar, focus, fullscreen } = useView();
   const writing = mode !== "read";
   const spoken = useSyncExternalStore(reader.subscribe, reader.snapshot);
   /** Whether the sentence being read can be shown in the editor (it can't if the text came from the preview). */
@@ -177,6 +177,9 @@ export default function App() {
         else if (e.key === "\\") setView({ sidebar: !useView.getState().sidebar });
         else return;
         e.preventDefault();
+      } else if (e.key === "F11") {
+        e.preventDefault();
+        void toggleFullscreen();
       } else if (e.key === "F9") {
         e.preventDefault();
         setView({ focus: !useView.getState().focus });
@@ -257,6 +260,7 @@ export default function App() {
               <button key={value} aria-pressed={mode === value} title={`Ctrl+${i + 1}`} onClick={() => setView({ mode: value })}>{label}</button>
             ))}
             <button title="F9" onClick={() => setView({ focus: true })}>Focus</button>
+            <button aria-pressed={fullscreen} title="Fill the whole screen with the window (F11)" onClick={() => void toggleFullscreen()}>Full screen</button>
             <Appearance />
             {heading && (
               <button title="Read aloud: the selected text, or from the cursor to the end" disabled={spoken.state !== "idle" && spoken.state !== "error"} onClick={listen}>
@@ -410,6 +414,8 @@ export default function App() {
                 void app.insertPastedFiles(lines, (markdown) => editor.current?.insertBlock(markdown), () => editor.current?.insertText(text))
               }
               onPasteImage={(file) => void app.insertPastedImage(file, (markdown) => editor.current?.insertBlock(markdown))}
+              imageSrc={(name) => app.imageUrl(book.path, name)}
+              hasNote={(title) => !!findNote(title, notes)}
               onFollowLink={(target) => {
                 const found = findNote(target, notes);
                 if (found) void app.openNote(found.id);

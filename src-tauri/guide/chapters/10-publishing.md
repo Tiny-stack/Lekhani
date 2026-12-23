@@ -28,8 +28,8 @@ The contents list has no page numbers.
 | Button | You get |
 |---|---|
 | **Markdown** | one `.md` file, with the pictures copied into an `images` folder beside it |
-| **EPUB** | an EPUB 3 e-book for e-readers, with cover, title page, contents, chapters and pictures |
-| **Word** | a `.docx` with real headings, a contents page, pictures and captions, for editors and for anyone who lives in Word or LibreOffice |
+| **EPUB** | an EPUB 3 e-book for e-readers, with cover, title page, contents, chapters, pictures and tables |
+| **Word** | a `.docx` with real headings, a contents page, pictures, captions and tables, for editors and for anyone who lives in Word or LibreOffice |
 
 In the Word file, the contents page is a field: when you open it, Word asks whether to update fields. Say yes to fill in the page numbers. Its pages are A4; change it in Word if you need Letter. WebP pictures cannot go into a Word file, and Lekhani tells you which.
 

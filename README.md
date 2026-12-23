@@ -139,6 +139,7 @@ folder beside the exported file.
 | Ctrl+H | Find and replace in the book |
 | Ctrl+\ | Show or hide the sidebar |
 | F9, then Esc | Enter and leave Focus mode |
+| F11 | Fill the whole screen with the window, and back |
 | Ctrl and +, −, 0 | Zoom in, zoom out, reset |
 
 On macOS, use Cmd in place of Ctrl (not tried).
@@ -205,7 +206,11 @@ In **History**, choose a version and press **Compare**. It appears on the left a
 
 ## Typewriter scrolling
 
-Tick **Typewriter scrolling** in the Aa menu to keep the line you are writing in the middle of the screen while you type or move with the arrow keys. Clicking with the mouse does not move the text. It is off by default and remembered on this computer.
+Tick **Typewriter scrolling** in the Aa menu to keep the line you are writing in the middle of the screen while you type or move with the arrow keys. Clicking with the mouse does not move the text. It is on by default and remembered on this computer.
+
+## Live formatting
+
+Tick **Live formatting (experimental)** in the Aa menu to see headings, bold, italic, code, links, quotes, bullets, pictures, formulas, rules, code blocks, tables and note links as they will look, with the Markdown signs hidden on every line but the one you are on. The file itself is unchanged. It is on by default and remembered on this computer.
 
 ## Export as EPUB
 

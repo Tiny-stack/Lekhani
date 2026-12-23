@@ -3,7 +3,10 @@
 use std::collections::BTreeSet;
 use std::io::{Cursor, Write};
 
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+
+/// What the writers of a book may type: struck-through words and tables.
+const MARKDOWN: Options = Options::ENABLE_STRIKETHROUGH.union(Options::ENABLE_TABLES);
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
@@ -139,11 +142,16 @@ struct Writer<'d, 'a> {
     centre: bool,
     /// Space above the next paragraph, in twentieths of a point.
     space: u32,
+    /// The columns of the table being written, and how far along its row it is.
+    columns: Vec<Alignment>,
+    column: usize,
+    /// Where the body was when the cell began, to tell if it got a paragraph.
+    cell_start: usize,
 }
 
 impl<'d, 'a> Writer<'d, 'a> {
     fn new(doc: &'d mut Doc<'a>) -> Self {
-        Writer { doc, para: None, bold: 0, italic: 0, strike: 0, code: false, lists: Vec::new(), item_first: false, quote: 0, heading: None, in_code_block: false, image: None, caption: None, drawn: false, side: images::Align::Center, figures: None, figure_count: 0, link_open: false, centre: false, space: 0 }
+        Writer { doc, para: None, bold: 0, italic: 0, strike: 0, code: false, lists: Vec::new(), item_first: false, quote: 0, heading: None, in_code_block: false, image: None, caption: None, drawn: false, side: images::Align::Center, figures: None, figure_count: 0, link_open: false, centre: false, space: 0, columns: Vec::new(), column: 0, cell_start: 0 }
     }
 
     fn open(&mut self) {
@@ -191,6 +199,12 @@ impl<'d, 'a> Writer<'d, 'a> {
             props.push_str(&format!("<w:jc w:val=\"{}\"/>", jc(self.side)));
         } else if para.centre {
             props.push_str("<w:jc w:val=\"center\"/>");
+        } else if let Some(side) = self.columns.get(self.column.saturating_sub(1)).and_then(|a| match a {
+            Alignment::Center => Some("center"),
+            Alignment::Right => Some("right"),
+            _ => None,
+        }) {
+            props.push_str(&format!("<w:jc w:val=\"{side}\"/>"));
         }
         self.doc.body.push_str(&format!("<w:p><w:pPr>{props}</w:pPr>{}</w:p>", para.runs));
         if let Some(caption) = self.caption.take() {
@@ -302,6 +316,30 @@ impl<'d, 'a> Writer<'d, 'a> {
                     self.close();
                     self.quote += 1;
                 }
+                Tag::Table(columns) => {
+                    self.close();
+                    let grid: String = columns.iter().map(|_| "<w:gridCol w:w=\"2000\"/>").collect();
+                    let line = |side: &str| format!("<w:{side} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"999999\"/>");
+                    let borders: String = ["top", "left", "bottom", "right", "insideH", "insideV"].iter().map(|s| line(s)).collect();
+                    self.doc.body.push_str(&format!(
+                        "<w:tbl><w:tblPr><w:tblW w:w=\"5000\" w:type=\"pct\"/><w:tblBorders>{borders}</w:tblBorders><w:tblCellMar><w:left w:w=\"100\" w:type=\"dxa\"/><w:right w:w=\"100\" w:type=\"dxa\"/></w:tblCellMar></w:tblPr><w:tblGrid>{grid}</w:tblGrid>"
+                    ));
+                    self.columns = columns;
+                }
+                Tag::TableHead => {
+                    self.column = 0;
+                    self.bold += 1;
+                    self.doc.body.push_str("<w:tr><w:trPr><w:tblHeader/></w:trPr>");
+                }
+                Tag::TableRow => {
+                    self.column = 0;
+                    self.doc.body.push_str("<w:tr>");
+                }
+                Tag::TableCell => {
+                    self.column += 1;
+                    self.doc.body.push_str("<w:tc><w:tcPr><w:tcW w:w=\"0\" w:type=\"auto\"/></w:tcPr>");
+                    self.cell_start = self.doc.body.len();
+                }
                 Tag::CodeBlock(_) => {
                     self.close();
                     self.in_code_block = true;
@@ -350,6 +388,25 @@ impl<'d, 'a> Writer<'d, 'a> {
                 TagEnd::BlockQuote(_) => {
                     self.close();
                     self.quote = self.quote.saturating_sub(1);
+                }
+                TagEnd::TableCell => {
+                    self.close();
+                    // A cell must hold a paragraph, even an empty one.
+                    if self.doc.body.len() == self.cell_start {
+                        self.doc.body.push_str("<w:p/>");
+                    }
+                    self.doc.body.push_str("</w:tc>");
+                }
+                TagEnd::TableHead => {
+                    self.bold = self.bold.saturating_sub(1);
+                    self.doc.body.push_str("</w:tr>");
+                }
+                TagEnd::TableRow => self.doc.body.push_str("</w:tr>"),
+                TagEnd::Table => {
+                    // A paragraph after, which Word wants and which spaces the table from what follows.
+                    self.doc.body.push_str("</w:tbl><w:p/>");
+                    self.columns.clear();
+                    self.column = 0;
                 }
                 TagEnd::CodeBlock => {
                     self.close();
@@ -470,7 +527,7 @@ fn write_section(doc: &mut Doc, section: &Section) {
         w.centre = true;
         w.italic = 1;
     }
-    for event in Parser::new_ext(&section.text, Options::ENABLE_STRIKETHROUGH) {
+    for event in Parser::new_ext(&section.text, MARKDOWN) {
         match event {
             Event::SoftBreak if section.keeps_lines() => w.event(Event::HardBreak),
             event => w.event(event),
@@ -525,7 +582,7 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
     if !meta.front.trim().is_empty() {
         doc.break_next = true;
         let mut w = Writer::new(&mut doc);
-        for event in Parser::new_ext(&meta.front, Options::ENABLE_STRIKETHROUGH) {
+        for event in Parser::new_ext(&meta.front, MARKDOWN) {
             w.event(event);
         }
         w.close();
@@ -565,7 +622,7 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
         doc.body.push_str(&paragraph(if has_parts { "Heading2" } else { "Heading1" }, &c.heading, false, ""));
         let mut w = Writer::new(&mut doc);
         w.figures = c.figures;
-        for event in Parser::new_ext(&c.text, Options::ENABLE_STRIKETHROUGH) {
+        for event in Parser::new_ext(&c.text, MARKDOWN) {
             w.event(event);
         }
         w.close();
@@ -727,5 +784,24 @@ mod tests {
         assert_eq!(image_size(&jpeg, "image/jpeg"), Some((200, 300)));
         let load = |_: &str| Err(Error::NotFound(String::new()));
         assert!(build(&meta(), &[], &load, "x").is_err());
+    }
+
+    #[test]
+    fn writes_tables_with_a_bold_header_and_aligned_columns() {
+        let chapters = [Chapter { heading: "One".into(), part: None, text: "Before.\n\n| Name | Age |\n|:--|--:|\n| Ann | 30 |\n|  | **7** |\n\nAfter.".into(), figures: None }];
+        let load = |name: &str| Err(Error::NotFound(name.into()));
+        let (zip, _) = build(&meta(), &chapters, &load, "2026-12-06T00:00:00Z").unwrap();
+        let body = read(&zip, "word/document.xml");
+        assert_eq!(body.matches("<w:tbl>").count(), 1);
+        assert_eq!(body.matches("<w:tr>").count(), 3, "three rows");
+        assert!(body.contains("<w:tblHeader/>") && body.contains("<w:gridCol w:w=\"2000\"/><w:gridCol"), "{body}");
+        // The header is bold, the body is not; the second column is aligned right.
+        let table = &body[body.find("<w:tbl>").unwrap()..body.find("</w:tbl>").unwrap()];
+        assert!(table.contains("<w:b/>") && table.contains("<w:jc w:val=\"right\"/>"), "{table}");
+        assert_eq!(table.matches("<w:tc>").count(), 6);
+        assert!(table.contains("<w:p/>"), "an empty cell still holds a paragraph");
+        // Text before and after is in paragraphs, in order, with an empty one after the table.
+        let (before, after) = (body.find("Before.").unwrap(), body.find("After.").unwrap());
+        assert!(before < body.find("<w:tbl>").unwrap() && body.find("</w:tbl><w:p/>").unwrap() < after);
     }
 }

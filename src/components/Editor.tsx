@@ -1,5 +1,7 @@
 import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
+import { Strikethrough, Table } from "@lezer/markdown";
+import { live } from "./live";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorState, StateEffect, StateField } from "@codemirror/state";
 import { useView } from "../view";
@@ -68,6 +70,10 @@ interface Props {
   onPasteProblem(types: string[]): void;
   /** Ctrl or Cmd and a click on [[a link]]. */
   onFollowLink(target: string): void;
+  /** Where a picture in the book's images folder can be loaded from. */
+  imageSrc?(name: string): string;
+  /** Whether a note has this title, to tell a link that leads somewhere from one that does not. */
+  hasNote?(title: string): boolean;
 }
 
 const setMark = StateEffect.define<{ from: number; to: number } | null>();
@@ -156,6 +162,8 @@ async function clipboardImage(): Promise<File | null> {
 /** Line numbers can be switched on and off while a chapter is open. */
 const numbers = new Compartment();
 const numbersOn = (on: boolean) => (on ? lineNumbers() : []);
+/** So can live writing, which hides the Markdown signs away from the cursor. */
+const liveMode = new Compartment();
 
 function formatView(editor: EditorView, kind: Format) {
   const { from, to } = editor.state.selection.main;
@@ -181,6 +189,9 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
   const view = useRef<EditorView | null>(null);
   const latest = useRef(props);
   latest.current = props;
+  /** Always asks for the newest address, because the book can change under the editor. */
+  const pictureAt = (name: string) => latest.current.imageSrc?.(name);
+  const noteExists = (title: string) => latest.current.hasNote?.(title) ?? true;
 
   useEffect(() => {
     view.current = new EditorView({ parent: host.current! });
@@ -199,6 +210,11 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
     view.current?.dispatch({ effects: numbers.reconfigure(numbersOn(showNumbers)) });
   }, [showNumbers]);
 
+  const showLive = useView((v) => v.live);
+  useEffect(() => {
+    view.current?.dispatch({ effects: liveMode.reconfigure(live(showLive, pictureAt, noteExists)) });
+  }, [showLive]);
+
   useEffect(() => {
     const editor = view.current!;
     const { text } = latest.current;
@@ -211,6 +227,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
           history(),
           drawSelection(),
           numbers.of(numbersOn(useView.getState().lineNumbers)),
+          liveMode.of(live(useView.getState().live, pictureAt, noteExists)),
           keymap.of([
             { key: "Mod-b", run: (v) => (formatView(v, "bold"), true) },
             { key: "Mod-i", run: (v) => (formatView(v, "italic"), true) },
@@ -218,7 +235,7 @@ export const Editor = forwardRef<EditorHandle, Props>(function Editor(props, ref
             ...defaultKeymap,
             ...historyKeymap,
           ]),
-          markdown(),
+          markdown({ extensions: [Strikethrough, Table] }),
           syntaxHighlighting(highlight),
           EditorView.lineWrapping,
           EditorView.domEventHandlers({

@@ -41,6 +41,7 @@ The **Aa** button holds the look of the page:
 - **Zoom:** also Ctrl and +, Ctrl and −, and Ctrl+0 to reset.
 - **Typewriter scrolling** keeps the line you are writing in the middle of the screen.
 - **Line numbers** show the number of each line of text in the editor, useful when you are talking about a passage with someone. A long paragraph is one line, however many rows it wraps onto.
+- **Live formatting (experimental)** hides the Markdown signs (`#`, `**`, `>`) on every line except the one you are writing, and shows headings, quotes, bold, italic, code, links, pictures, formulas, rules, code blocks, tables and note links as they will look. The file is not changed: the signs come back when the cursor is on the line. It is on by default.
 - **Check spelling** underlines misspelled words. Right-click a word for suggestions. On Linux, install a dictionary for your language (for example `hunspell-en_us`) or nothing will be underlined.
 
 These are remembered on this computer and are not part of the book.
@@ -48,6 +49,8 @@ These are remembered on this computer and are not part of the book.
 ## Focus
 
 Press **F9** (or the **Focus** button) to hide everything but the text. Press **Esc** to come back.
+
+Press **F11** (or the **Full screen** button) to make the window fill the whole screen. It is separate from Focus: you can use either or both. Press F11 again to leave it.
 
 ## Undo, and what to do when you regret something
 
@@ -64,6 +67,7 @@ Press **F9** (or the **Focus** button) to hide everything but the text. Press **
 | Ctrl+H | Find and replace in the book |
 | Ctrl+\\ | Show or hide the sidebar |
 | F9, then Esc | Enter and leave Focus mode |
+| F11 | Fill the whole screen with the window, and back |
 | Ctrl and +, −, 0 | Zoom in, zoom out, reset |
 
 On a Mac, use Cmd in place of Ctrl.

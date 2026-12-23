@@ -2,7 +2,7 @@ import { Menu } from "./Menu";
 import { SIZES, SPACINGS, THEMES, setView, useView, WIDTHS, zoom as zoomBy, type View } from "../view";
 
 export function Appearance() {
-  const { theme, font, size, width, spacing, zoom, spell, typewriter, lineNumbers } = useView();
+  const { theme, font, size, width, spacing, zoom, spell, typewriter, lineNumbers, live } = useView();
 
   return (
     <Menu label="Aa" title="Theme, font, line width and zoom" className="appearance">
@@ -41,6 +41,10 @@ export function Appearance() {
         <label>
           Line spacing ({spacing.toFixed(1)})
           <input type="range" {...SPACINGS} value={spacing} onChange={(e) => setView({ spacing: Number(e.target.value) })} />
+        </label>
+        <label className="check" title="Hides the Markdown signs (#, **, >) except on the line you are writing, and shows headings, quotes and links as they will look. The file is not changed.">
+          <input type="checkbox" checked={live} onChange={(e) => setView({ live: e.target.checked })} />
+          Live formatting (experimental)
         </label>
         <label className="check" title="Keeps the line you are writing in the middle of the screen">
           <input type="checkbox" checked={typewriter} onChange={(e) => setView({ typewriter: e.target.checked })} />

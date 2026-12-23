@@ -383,5 +383,30 @@ dialog p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .format-bar .italic { font-style: italic; font-family: var(--writing-font); }
 .format-bar .strike { text-decoration: line-through; }
 
+.editor .cm-h { font-weight: bold; line-height: 1.3; padding-top: 0.5em; }
+.editor .cm-h1 { font-size: 1.7em; }
+.editor .cm-h2 { font-size: 1.4em; }
+.editor .cm-h3 { font-size: 1.2em; }
+.editor .cm-quote { border-left: 3px solid var(--line); padding-left: 1rem; color: var(--muted); font-style: italic; }
+.editor .cm-code { font-family: ui-monospace, 'Fira Code', monospace; font-size: 0.9em; background: var(--select); border-radius: 3px; padding: 0 0.2em; }
+.editor .cm-strike { text-decoration: line-through; }
+.editor .cm-bullet { display: inline-block; width: 1.1em; }
+.editor .cm-rule { display: block; border-top: 1px solid var(--line); margin: 0.4em 0; }
+.editor .cm-codeblock { font-family: ui-monospace, 'Fira Code', monospace; font-size: 0.9em; background: rgba(128, 128, 128, 0.16); padding: 0 0.8rem; }
+.editor .cm-fence { line-height: 0.7; font-size: 0.5em; }
+.editor .cm-math-block { display: block; text-align: center; padding: 0.2em 0; overflow-x: auto; }
+.editor .cm-image { display: block; margin: 0.2em 0; text-align: center; }
+.editor .cm-image.left { text-align: left; }
+.editor .cm-image.right { text-align: right; }
+.editor .cm-image img { max-width: 100%; max-height: 28em; }
+.editor .cm-caption { display: block; font-size: 0.85em; font-style: italic; color: var(--muted); margin-top: 0.3em; }
+.editor .math-error { color: var(--danger); }
+.editor .cm-note-link { color: var(--accent); border-bottom: 1px dotted var(--accent); }
+.editor .cm-note-link.missing, .editor .cm-note-link.missing * { color: var(--muted); border-bottom-style: dashed; }
+.editor .cm-tablerow { font-family: ui-monospace, 'Fira Code', monospace; font-size: 0.9em; white-space: pre; overflow-x: auto; }
+.editor .cm-table table { border-collapse: collapse; margin: 0.4em auto; }
+.editor .cm-table th, .editor .cm-table td { border: 1px solid var(--line); padding: 0.3em 0.7em; }
+.editor .cm-table th { background: rgba(128, 128, 128, 0.16); }
+.editor .cm-table p { margin: 0; }
 .editor .cm-gutters { background: transparent; border: 0; color: var(--muted); font-size: 0.8em; user-select: none; }
 .editor .cm-lineNumbers .cm-gutterElement { padding: 0 0.6rem 0 0.8rem; min-width: 2.4rem; }

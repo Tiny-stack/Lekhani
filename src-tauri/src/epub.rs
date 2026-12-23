@@ -131,7 +131,7 @@ fn render_lines(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>, 
     let mut events: Vec<Event> = Vec::new();
     let mut image: Option<(String, String, String)> = None;
     let mut count = 0;
-    for event in Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_MATH) {
+    for event in Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_MATH | Options::ENABLE_TABLES) {
         match event {
             Event::InlineMath(tex) if image.is_none() => {
                 math = true;
@@ -210,7 +210,10 @@ nav ol { list-style: none; padding: 0; margin: 0; }\n\
 nav ol ol { padding-left: 1.2em; }\n\
 nav li { margin: 0.4em 0; }\n\
 nav a { text-decoration: none; color: inherit; }\n\
-.math { display: block; text-align: center; margin: 1em 0; }\n";
+.math { display: block; text-align: center; margin: 1em 0; }\n\
+table { border-collapse: collapse; margin: 1em auto; }\n\
+th, td { border: 1px solid #999; padding: 0.3em 0.6em; text-align: left; }\n\
+th { font-weight: bold; }\n";
 
 /// One page of front or back matter, as the body of an XHTML page, and whether it has a formula.
 fn matter_page(section: &Section, known: &BTreeSet<String>) -> (String, bool) {
@@ -469,5 +472,12 @@ mod tests {
         let page = |kind| matter_page(&Section { kind, heading: String::new(), text: "One\ntwo".into() }, &BTreeSet::new()).0;
         assert!(page("epigraph").contains("One<br />"));
         assert!(!page("thanks").contains("<br"));
+    }
+
+    #[test]
+    fn writes_tables() {
+        let (html, _) = render("| Name | Age |\n|:--|--:|\n| Ann | 30 |\n|  | **7** |", &BTreeSet::new(), None);
+        assert!(html.contains("<table>") && html.contains("<th style=\"text-align: left\">Name</th>") && html.contains("<td style=\"text-align: right\">30</td>"), "{html}");
+        assert!(html.contains("<strong>7</strong>"), "{html}");
     }
 }

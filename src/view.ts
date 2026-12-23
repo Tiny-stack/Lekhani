@@ -1,6 +1,7 @@
 //! How the book is shown. Kept on this computer, not in the book.
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { create } from "zustand";
 
 export type Mode = "read" | "write" | "split";
@@ -18,6 +19,7 @@ export interface View {
   sidebarWidth: number; // px
   lineNumbers: boolean; // number the lines in the editor
   typewriter: boolean; // keep the line being written in the middle of the screen
+  live: boolean; // hide the Markdown signs away from the cursor and show the formatting
 }
 
 /** Each has its colours in styles.css under `:root[data-theme="…"]`; "dark" is the default there. */
@@ -37,7 +39,7 @@ export const WIDTHS = { min: 45, max: 110, step: 5 };
 const ZOOMS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
 
 const KEY = "lekhani.view";
-const DEFAULTS: View = { mode: "write", sidebar: true, theme: "dark", font: "serif", size: 18, width: 70, spacing: 1.7, zoom: 100, spell: true, sidebarWidth: SIDEBAR.initial, typewriter: false, lineNumbers: true };
+const DEFAULTS: View = { mode: "write", sidebar: true, theme: "dark", font: "serif", size: 18, width: 70, spacing: 1.7, zoom: 100, spell: true, sidebarWidth: SIDEBAR.initial, typewriter: false, lineNumbers: true, live: true };
 const FONTS = {
   serif: "Georgia, 'Times New Roman', 'Noto Serif', serif",
   sans: "system-ui, 'Noto Sans', sans-serif",
@@ -72,12 +74,13 @@ function applyZoom(zoom: number) {
     .catch((e) => console.error("could not zoom", e));
 }
 
-/** Focus mode is not remembered, so the app never starts with its controls hidden. */
-export const useView = create<View & { focus: boolean }>(() => ({ ...stored(), focus: false }));
+/** What is not remembered: the app never starts with its controls hidden, or full screen. */
+type Passing = { focus: boolean; fullscreen: boolean };
+export const useView = create<View & Passing>(() => ({ ...stored(), focus: false, fullscreen: false }));
 
-export function setView(change: Partial<View & { focus: boolean }>) {
+export function setView(change: Partial<View & Passing>) {
   useView.setState(change);
-  const { focus: _, ...view } = useView.getState();
+  const { focus: _, fullscreen: __, ...view } = useView.getState();
   localStorage.setItem(KEY, JSON.stringify(view));
   apply(view);
 }
@@ -92,3 +95,15 @@ export function nextZoom(zoom: number, direction: -1 | 0 | 1): number {
 export const zoom = (direction: -1 | 0 | 1) => setView({ zoom: nextZoom(useView.getState().zoom, direction) });
 
 apply(useView.getState());
+
+/** Fills the screen with the window, or gives the screen back. */
+export async function toggleFullscreen() {
+  try {
+    const window = getCurrentWindow();
+    const on = !(await window.isFullscreen());
+    await window.setFullscreen(on);
+    setView({ fullscreen: on });
+  } catch (e) {
+    console.error("could not change full screen", e);
+  }
+}
