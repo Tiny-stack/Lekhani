@@ -5,8 +5,11 @@ use std::io::{Cursor, Write};
 
 use pulldown_cmark::{Alignment, Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 
-/// What the writers of a book may type: struck-through words and tables.
-const MARKDOWN: Options = Options::ENABLE_STRIKETHROUGH.union(Options::ENABLE_TABLES);
+/// What the writers of a book may type: struck-through words and tables; with `smart`, curly quotes and real dashes.
+fn markdown(smart: bool) -> Options {
+    let plain = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES;
+    if smart { plain | Options::ENABLE_SMART_PUNCTUATION } else { plain }
+}
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
@@ -509,7 +512,7 @@ fn paragraph(style: &str, text: &str, break_before: bool, extra: &str) -> String
 const STYLES: &str = include_str!("docx_styles.xml");
 
 /// A page of front or back matter: on a new page, under its heading if it has one.
-fn write_section(doc: &mut Doc, section: &Section) {
+fn write_section(doc: &mut Doc, section: &Section, smart: bool) {
     if section.heading.is_empty() {
         doc.break_next = true;
     } else {
@@ -527,7 +530,7 @@ fn write_section(doc: &mut Doc, section: &Section) {
         w.centre = true;
         w.italic = 1;
     }
-    for event in Parser::new_ext(&section.text, MARKDOWN) {
+    for event in Parser::new_ext(&section.text, markdown(smart)) {
         match event {
             Event::SoftBreak if section.keeps_lines() => w.event(Event::HardBreak),
             event => w.event(event),
@@ -582,13 +585,13 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
     if !meta.front.trim().is_empty() {
         doc.break_next = true;
         let mut w = Writer::new(&mut doc);
-        for event in Parser::new_ext(&meta.front, MARKDOWN) {
+        for event in Parser::new_ext(&meta.front, markdown(meta.smart)) {
             w.event(event);
         }
         w.close();
     }
     for section in &meta.opening {
-        write_section(&mut doc, section);
+        write_section(&mut doc, section, meta.smart);
     }
     // The contents: a field Word fills with page numbers when the file is opened.
     let mut entries: Vec<(String, u8)> = Vec::new();
@@ -612,7 +615,7 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
         doc.body.push_str(&format!("<w:p><w:pPr><w:pStyle w:val=\"TOC{level}\"/></w:pPr>{begin}{}{end}</w:p>", run(text, "")));
     }
     for section in &meta.intro {
-        write_section(&mut doc, section);
+        write_section(&mut doc, section, meta.smart);
     }
     // The chapters. Headings start new pages through their style.
     for c in chapters {
@@ -622,14 +625,14 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
         doc.body.push_str(&paragraph(if has_parts { "Heading2" } else { "Heading1" }, &c.heading, false, ""));
         let mut w = Writer::new(&mut doc);
         w.figures = c.figures;
-        for event in Parser::new_ext(&c.text, MARKDOWN) {
+        for event in Parser::new_ext(&c.text, markdown(meta.smart)) {
             w.event(event);
         }
         w.close();
     }
 
     for section in &meta.closing {
-        write_section(&mut doc, section);
+        write_section(&mut doc, section, meta.smart);
     }
 
     // Packaging.
@@ -711,7 +714,7 @@ mod tests {
     use std::io::Read;
 
     fn meta() -> Meta {
-        Meta { title: "A & B".into(), subtitle: "Sub".into(), author: "Ann".into(), front: "For <Bo>.".into(), cover: "cover.png".into(), opening: vec![], intro: vec![], closing: vec![] }
+        Meta { title: "A & B".into(), subtitle: "Sub".into(), author: "Ann".into(), front: "For <Bo>.".into(), cover: "cover.png".into(), opening: vec![], intro: vec![], closing: vec![], smart: false }
     }
 
     fn png(w: u32, h: u32) -> Vec<u8> {
@@ -803,5 +806,20 @@ mod tests {
         // Text before and after is in paragraphs, in order, with an empty one after the table.
         let (before, after) = (body.find("Before.").unwrap(), body.find("After.").unwrap());
         assert!(before < body.find("<w:tbl>").unwrap() && body.find("</w:tbl><w:p/>").unwrap() < after);
+    }
+
+    #[test]
+    fn sets_curly_quotes_only_when_asked() {
+        let chapters = [Chapter { heading: "One".into(), part: None, text: "He said \"hi\" -- it's fine.".into(), figures: None }];
+        let load = |name: &str| Err(Error::NotFound(name.into()));
+        // The words of the document, with its runs joined.
+        let words = |smart: bool| {
+            let mut m = meta();
+            m.smart = smart;
+            let xml = read(&build(&m, &chapters, &load, "2026-12-06T00:00:00Z").unwrap().0, "word/document.xml");
+            xml.split("<w:t xml:space=\"preserve\">").skip(1).map(|p| p.split("</w:t>").next().unwrap()).collect::<String>()
+        };
+        assert!(words(false).contains("He said &quot;hi&quot; -- it's fine."));
+        assert!(words(true).contains("He said “hi” – it’s fine."), "{}", words(true));
     }
 }

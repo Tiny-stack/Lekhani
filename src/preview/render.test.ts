@@ -145,3 +145,16 @@ it("keeps every line only when asked to", () => {
   expect(render(true)).toContain("<br>");
   expect(render()).not.toContain("<br>");
 });
+
+it("sets curly quotes and dashes only when asked, and leaves code alone", () => {
+  const text = "He said \"hi\" -- it's 'fine'... and --- `\"code\"` (c)";
+  const plain = renderMarkdown(text, (n) => n);
+  expect(plain).toContain("\"hi\" -- it's");
+  expect(plain).not.toContain("“");
+  const smart = renderMarkdown(text, (n) => n, undefined, undefined, false, true);
+  expect(smart).toContain("“hi” – it’s ‘fine’… and —");
+  expect(smart).toContain("<code>\"code\"</code>");
+  expect(smart).toContain("(c)"); // not turned into ©
+  // The setting does not stay on for the next page.
+  expect(renderMarkdown("\"x\"", (n) => n)).toContain("\"x\"");
+});

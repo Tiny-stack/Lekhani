@@ -2,6 +2,7 @@ import { Fragment, useMemo } from "react";
 import { imageUrl, useApp } from "../bookApp";
 import { findNote } from "../notesIndex";
 import { keepsLines, type Page } from "../matter";
+import { textArea } from "../paper";
 import { renderMarkdown } from "../preview/render";
 
 /** The book, hidden on screen and shown only on paper. */
@@ -11,7 +12,7 @@ export function PrintBook() {
   const html = useMemo(
     () => {
       if (!book) return null;
-      const render = (text: string, figures?: number, lines?: boolean) => renderMarkdown(text, (name) => imageUrl(book.path, name), (title) => findNote(title, notes)?.id, figures, lines);
+      const render = (text: string, figures?: number, lines?: boolean) => renderMarkdown(text, (name) => imageUrl(book.path, name), (title) => findNote(title, notes)?.id, figures, lines, book.smart);
       return {
         front: render(book.front),
         opening: book.opening.map((p) => render(p.text, undefined, keepsLines(p.kind))),
@@ -35,8 +36,12 @@ export function PrintBook() {
       <a href={`#print-${p.kind}`}>{p.heading}</a>
     </li>
   );
+  const { setup } = book;
+  const area = textArea(setup);
   return (
-    <div className="print">
+    <div className="print" style={{ "--ph": `${area.height.toFixed(1)}mm`, "--pw": `${area.width.toFixed(1)}mm`, "--print-size": `${book.text.size}pt`, "--print-line": book.text.spacing, ...(book.text.font ? { "--print-font": book.text.font } : {}) } as import("react").CSSProperties}>
+      {/* Where the system lets a style sheet say it (not WebKitGTK, which is given the paper by the app). */}
+      <style>{`@page { size: ${setup.width}mm ${setup.height}mm; margin: ${setup.top}mm ${(setup.inner + setup.outer) / 2}mm ${setup.bottom}mm; }`}</style>
       {book.cover && (
         <section className="cover">
           <img src={imageUrl(book.path, book.cover)} alt="Cover" />

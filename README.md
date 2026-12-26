@@ -110,6 +110,10 @@ first line such as `# The Start` becomes the chapter's title; otherwise the file
 name is used. If any file cannot be read, nothing is imported. Images the files
 refer to are not copied; add them with the image button.
 
+## The toolbar
+
+The buttons above the text are icons: the sidebar, Read (a book), Write (a pen), Split (two panes), Focus, Full screen, Listen, Undo and Redo, Insert image, Scenes, Comments, Link, Insert chapter after, Save and History. Hold the pointer over a button to see its name and shortcut; screen readers get the same names. **Aa** and **⋯** open menus.
+
 ## Split view
 
 The preview follows the editor as you write and scroll. You can also scroll the
@@ -186,7 +190,7 @@ Misspelled words are underlined while you write, using your system's dictionarie
 
 ## Printing part of the book
 
-**Print / PDF** asks which chapters to include. Leave it as `all`, or write a range by the chapter numbers in the sidebar: `1-4`, `2-6`, `7-` (from 7 to the end), or several at once such as `1-3, 5, 8-10`.
+**Print / PDF** asks which chapters to include, the paper size (A4, US Letter, A5, B5, US Trade, Pocket), the margins in inches (top and bottom, inner and outer, so that a bound book can have a wider margin by the binding; the pages alternate in a saved PDF file, and in the system print window every page gets the average), and whether to save a PDF file directly (Linux) or open the system print window. **Text options…** sets the font, text size (10 to 14 pt) and line spacing of the printed book; the defaults are what it always was (the writing font, 11.5 pt, spacing 1.55). Choose the paper in Lekhani's window, not the system one, so the cover and front pages fit it. Leave it as `all`, or write a range by the chapter numbers in the sidebar: `1-4`, `2-6`, `7-` (from 7 to the end), or several at once such as `1-3, 5, 8-10`.
 
 ## Status and synopsis
 
@@ -229,6 +233,10 @@ Print, EPUB and the exported Markdown show each part's title before its first ch
 Under **Notes** in the sidebar, besides World notes, Timeline and To do, you can add **Characters**, **Places** and **Other notes**. Each has its own page, starting from a short template for characters and places. Titles must be different from each other and cannot contain `[`, `]` or `|`. A note's **⋯** menu above the text renames or deletes it; a deleted note's file goes to the book's `trash` folder.
 
 Write `[[Ann Lee]]` in a chapter or note to link to that note, or `[[Ann Lee|the captain]]` to show other words. In the preview the link opens the note; in the editor, Ctrl+click (Cmd+click on a Mac) opens it. The **Link** menu inserts one at the cursor, using any words you have selected as the words shown. A link to a note that does not exist is shown greyed out. A note's **Linked from** menu lists the chapters that link to it. When you rename a note you can choose **Rename and update links**: links elsewhere follow the new name, and each changed text is kept in its history. Printing, EPUB and Markdown export show only the words of a link.
+
+## Curly quotes
+
+Open **⋯ → Curly quotes** to set the straight quotes you typed as curly ones (“ ”, ‘ ’), `--` as – and `...` as …, in the preview, print, EPUB and Word. It is off by default and belongs to the book. The Markdown is not changed, and code is left alone.
 
 ## Formulas
 
@@ -303,7 +311,7 @@ In Write and Split modes a row above the text has bold, italic, strikethrough, h
 
 ## Themes
 
-The **Aa** menu has eight themes: Dark, Dim grey, Nord and Solarized dark; Light, Sepia paper, Sage green and Solarized light. Each keeps text and muted text at a contrast of at least 4.5:1. A **Line spacing** slider (1.3 to 2.2) sets the room between lines in the editor and preview. Both are remembered on this computer; print and exports are not affected.
+The **Aa** menu has eight themes: Dark, Dim grey, Nord and Solarized dark; Light, Sepia paper, Sage green and Solarized light. Each keeps text and muted text at a contrast of at least 4.5:1. A **Line spacing** slider (1.1 to 2.2) sets the room between lines in the editor and preview. Both are remembered on this computer; print and exports are not affected.
 
 ## License
 

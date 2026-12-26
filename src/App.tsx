@@ -22,6 +22,7 @@ import { plainLine } from "./speech/text";
 import { flatten, itemId } from "./parts";
 import { scenes } from "./scenes";
 import { reader, readAloud, saveAudio } from "./speech/readAloud";
+import { Icon } from "./components/Icons";
 import { setView, toggleFullscreen, useView, zoom, type Mode } from "./view";
 
 const FORMATS: [Format, string, string, string][] = [
@@ -255,16 +256,16 @@ export default function App() {
           </div>
         ) : (
           <header className="toolbar">
-            <button aria-label="Sidebar" aria-pressed={sidebar} title="Show or hide the sidebar (Ctrl+\)" onClick={() => setView({ sidebar: !sidebar })}>☰</button>
+            <button className="icon" aria-label="Sidebar" aria-pressed={sidebar} title="Show or hide the sidebar (Ctrl+\)" onClick={() => setView({ sidebar: !sidebar })}><Icon name="sidebar" /></button>
             {MODES.map(([value, label], i) => (
-              <button key={value} aria-pressed={mode === value} title={`Ctrl+${i + 1}`} onClick={() => setView({ mode: value })}>{label}</button>
+              <button key={value} className="icon" aria-label={label} aria-pressed={mode === value} title={`${label} (Ctrl+${i + 1})`} onClick={() => setView({ mode: value })}><Icon name={value} /></button>
             ))}
-            <button title="F9" onClick={() => setView({ focus: true })}>Focus</button>
-            <button aria-pressed={fullscreen} title="Fill the whole screen with the window (F11)" onClick={() => void toggleFullscreen()}>Full screen</button>
+            <button className="icon" aria-label="Focus" title="Focus: hide everything but the text (F9)" onClick={() => setView({ focus: true })}><Icon name="focus" /></button>
+            <button className="icon" aria-label="Full screen" aria-pressed={fullscreen} title="Fill the whole screen with the window (F11)" onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? "exitFullscreen" : "fullscreen"} /></button>
             <Appearance />
             {heading && (
-              <button title="Read aloud: the selected text, or from the cursor to the end" disabled={spoken.state !== "idle" && spoken.state !== "error"} onClick={listen}>
-                Listen
+              <button className="icon" aria-label="Listen" title="Listen: read aloud the selected text, or from the cursor to the end" disabled={spoken.state !== "idle" && spoken.state !== "error"} onClick={listen}>
+                <Icon name="listen" />
               </button>
             )}
             <span className="spacer" />
@@ -272,19 +273,15 @@ export default function App() {
               <>
                 {writing && (
                   <>
-                    <button aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.undo} onClick={() => editor.current?.undo()}>↶</button>
-                    <button aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!history.redo} onClick={() => editor.current?.redo()}>↷</button>
+                    <button className="icon" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.undo} onClick={() => editor.current?.undo()}><Icon name="undo" /></button>
+                    <button className="icon" aria-label="Redo" title="Redo (Ctrl+Y)" disabled={!history.redo} onClick={() => editor.current?.redo()}><Icon name="redo" /></button>
                     <button className="icon" aria-label="Insert image" title="Insert image…" onClick={() => app.insertImage((markdown) => editor.current?.insertBlock(markdown))}>
-                      <svg viewBox="0 0 16 16" aria-hidden="true">
-                        <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" />
-                        <circle cx="5.5" cy="6" r="1.2" />
-                        <path d="m2 12 4-4 3 3 2-2 3 3" />
-                      </svg>
+                      <Icon name="image" />
                     </button>
                   </>
                 )}
                 {chapter && writing && (
-                  <Menu key={`scenes-${chapter.id}`} label="Scenes" title="The scenes of this chapter" className="scenes-menu">
+                  <Menu key={`scenes-${chapter.id}`} label={<Icon name="scenes" />} title="Scenes of this chapter" className="scenes-menu">
                     {sceneList.length === 0 && <p className="muted">Nothing written yet.</p>}
                     {sceneList.map((s, i) => (
                       <button key={s.line} onClick={(e) => { closeMenu(e); editor.current?.goToLine(s.line); }}>
@@ -296,7 +293,7 @@ export default function App() {
                 )}
                 <Comments menuKey={`comments-${session.id}`} comments={comments} text={text} onAdd={addCommentHere} onGo={goToComment} />
                 {writing && (
-                  <Menu key={`link-${session.id}`} label="Link" title="Link to a note: character, place or other" className="link-menu">
+                  <Menu key={`link-${session.id}`} label={<Icon name="link" />} title="Link to a note: character, place or other" className="link-menu">
                     {[...NOTES, ...notes].map((n) => (
                       <button key={n.id} onClick={(e) => { closeMenu(e); editor.current?.linkTo(n.title); }}>{n.title}</button>
                     ))}
@@ -323,11 +320,11 @@ export default function App() {
                 <label>
                   <input type="checkbox" checked={autosave} onChange={(e) => app.setAutosave(e.target.checked)} /> Autosave
                 </label>
-                <button className="primary" disabled={session.status === "saved" || session.status === "saving"} onClick={app.save}>Save</button>
-                <button onClick={app.openHistory}>History</button>
+                <button className="primary icon" aria-label="Save" title="Save (Ctrl+S)" disabled={session.status === "saved" || session.status === "saving"} onClick={app.save}><Icon name="save" /></button>
+                <button className="icon" aria-label="History" title="History: earlier versions of this text" onClick={app.openHistory}><Icon name="history" /></button>
                 {chapter && (
                   <>
-                    <button onClick={() => app.addChapter(chapter.id)} title="Add a chapter after this one">Insert after</button>
+                    <button className="icon" aria-label="Insert after" onClick={() => app.addChapter(chapter.id)} title="Add a chapter after this one"><Icon name="insertAfter" /></button>
                     {/* A new menu for each chapter, so it never stays open over another. */}
                     <Menu key={chapter.id} label="⋯" title="More chapter actions" className="actions-menu">
                       <button onClick={(e) => { closeMenu(e); void app.renameChapter(chapter); }}>Rename…</button>
@@ -433,6 +430,7 @@ export default function App() {
               heading={heading}
               text={text}
               figures={book.numberFigures && chapter ? chapter.number : undefined}
+              smart={book.smartPunctuation}
             />
           )}
         </div>

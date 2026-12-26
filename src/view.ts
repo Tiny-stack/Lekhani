@@ -29,7 +29,7 @@ export const THEMES = {
 } as const;
 export type Theme = (typeof THEMES)[keyof typeof THEMES][number][0];
 
-export const SPACINGS = { min: 1.3, max: 2.2, step: 0.1 };
+export const SPACINGS = { min: 1.1, max: 2.2, step: 0.1 };
 export const SIZES = { min: 14, max: 28, step: 1 };
 export const SIDEBAR = { min: 220, max: 640, initial: 304 };
 export const clampSidebar = (px: number) => Math.round(Math.min(SIDEBAR.max, Math.max(SIDEBAR.min, px)));
@@ -40,7 +40,7 @@ const ZOOMS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
 
 const KEY = "lekhani.view";
 const DEFAULTS: View = { mode: "write", sidebar: true, theme: "dark", font: "serif", size: 18, width: 70, spacing: 1.7, zoom: 100, spell: true, sidebarWidth: SIDEBAR.initial, typewriter: false, lineNumbers: true, live: true };
-const FONTS = {
+export const FONTS = {
   serif: "Georgia, 'Times New Roman', 'Noto Serif', serif",
   sans: "system-ui, 'Noto Sans', sans-serif",
   mono: "ui-monospace, 'Fira Code', monospace",

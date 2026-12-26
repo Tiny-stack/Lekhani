@@ -11,6 +11,7 @@ mod images;
 mod import;
 mod links;
 mod mcp;
+mod pdf;
 mod progress;
 mod replace;
 mod search;
@@ -81,6 +82,7 @@ pub fn run() {
             commands::unused_images,
             commands::remove_unused_images,
             commands::set_number_figures,
+            commands::set_smart_punctuation,
             commands::speech_can_play,
             commands::speech_save,
             commands::speech_cancel,

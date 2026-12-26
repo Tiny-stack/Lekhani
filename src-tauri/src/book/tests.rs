@@ -660,6 +660,18 @@ fn figure_numbering_is_a_book_setting() {
     assert!(!std::fs::read_to_string(_dir.path().join("MyBook/book.json")).unwrap().contains("numberFigures"));
 }
 
+#[test]
+fn curly_quotes_are_a_book_setting_that_is_off_by_default() {
+    let (dir, book) = new_book();
+    assert!(!book.info().unwrap().smart_punctuation);
+    assert!(!std::fs::read_to_string(dir.path().join("MyBook/book.json")).unwrap().contains("smartPunctuation"));
+    book.set_smart_punctuation(true).unwrap();
+    assert!(book.info().unwrap().smart_punctuation);
+    assert!(std::fs::read_to_string(dir.path().join("MyBook/book.json")).unwrap().contains("smartPunctuation"));
+    book.set_smart_punctuation(false).unwrap();
+    assert!(!book.info().unwrap().smart_punctuation);
+}
+
 /// Timing, not a check: `cargo test --lib --release saving_a_long_book -- --ignored --nocapture`.
 #[test]
 #[ignore]

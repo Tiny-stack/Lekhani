@@ -96,6 +96,7 @@ export function Sidebar({ currentId, liveWords }: { currentId: string | null; li
           <button onClick={(e) => { closeMenu(e); void app.addPart(); }}>New part…</button>
           <button onClick={(e) => { closeMenu(e); void app.importChapters(); }}>Import chapters…</button>
           <button onClick={(e) => { closeMenu(e); void app.setNumberFigures(!book?.numberFigures); }} title="Captions begin Figure 2.1, 2.2… within each chapter">{book?.numberFigures ? "Stop numbering figures" : "Number figures"}</button>
+          <button onClick={(e) => { closeMenu(e); void app.setSmartPunctuation(!book?.smartPunctuation); }} title="Curly quotes “ ”, – and … in the preview, print, EPUB and Word. The Markdown stays as typed">{book?.smartPunctuation ? "Straight quotes" : "Curly quotes"}</button>
           <button onClick={(e) => { closeMenu(e); void app.removeUnusedImages(); }} title="Delete pictures that no chapter uses">Unused images…</button>
           <button onClick={(e) => { closeMenu(e); void app.agentAccess(); }} title="Let Claude Code, Codex or another agent work on this book">Agent access…</button>
           <button onClick={(e) => { closeMenu(e); void app.writeAgentInstructions(); }} title="Rules for AI tools that work on the book's files">Agent instructions…</button>

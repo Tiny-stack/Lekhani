@@ -26,6 +26,8 @@ interface Props {
   text: string;
   /** The chapter's number when figures are numbered. */
   figures?: number;
+  /** Curly quotes and real dashes. */
+  smart?: boolean;
   /** The page has changed height: new text, or an image has arrived. */
   onRender(): void;
 }
@@ -40,12 +42,12 @@ const stay = (e: MouseEvent) => {
 };
 
 export const Preview = forwardRef<PreviewHandle, Props>(function Preview(props, ref) {
-  const { bookPath, bookTitle, heading, text, figures, onRender } = props;
+  const { bookPath, bookTitle, heading, text, figures, smart, onRender } = props;
   const box = useRef<HTMLDivElement>(null);
   const notes = useApp((s) => s.notes);
   const html = useMemo(
-    () => renderMarkdown(text, (name) => imageUrl(bookPath, name), (title) => findNote(title, notes)?.id, figures),
-    [bookPath, text, notes, figures],
+    () => renderMarkdown(text, (name) => imageUrl(bookPath, name), (title) => findNote(title, notes)?.id, figures, false, smart),
+    [bookPath, text, notes, figures, smart],
   );
 
   useLayoutEffect(onRender, [html]);

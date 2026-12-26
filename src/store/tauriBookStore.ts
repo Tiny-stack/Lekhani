@@ -59,6 +59,7 @@ export const tauriBookStore: BookStore = {
   unusedImages: () => invoke("unused_images"),
   removeUnusedImages: () => invoke("remove_unused_images"),
   setNumberFigures: (on) => invoke("set_number_figures", { on }),
+  setSmartPunctuation: (on) => invoke("set_smart_punctuation", { on }),
   chooseImage: () => invoke("choose_image"),
   addImage: () => invoke("add_image"),
   // The query only keeps books with same-named images apart in the webview's cache.
@@ -66,6 +67,6 @@ export const tauriBookStore: BookStore = {
   exportDocx: () => invoke("export_docx"),
   exportEpub: () => invoke("export_epub"),
   exportMarkdown: () => invoke("export_markdown"),
-  print: () => invoke("print_page"),
+  print: (setup) => invoke("print_page", { setup }),
   backUp: () => invoke("back_up"),
 };

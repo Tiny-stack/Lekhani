@@ -49,6 +49,14 @@ pub struct Meta {
     pub intro: Vec<Section>,
     /// Pages after the last chapter.
     pub closing: Vec<Section>,
+    /// Curly quotes, en and em dashes and ellipses in place of the straight ones typed.
+    pub smart: bool,
+}
+
+/// What the writer may type in a book's Markdown. With `smart`, "quotes", -- and ... are set as a typesetter would.
+pub fn options(smart: bool) -> Options {
+    let plain = Options::ENABLE_STRIKETHROUGH | Options::ENABLE_MATH | Options::ENABLE_TABLES;
+    if smart { plain | Options::ENABLE_SMART_PUNCTUATION } else { plain }
 }
 
 /// Builds a book file from its parts: the file's bytes and the images that were missing.
@@ -90,8 +98,8 @@ fn picture(dest: &str, title: &str, alt: &str, known: &BTreeSet<String>, label: 
 
 /// Markdown as XHTML. Raw HTML is shown as text, and only safe link targets are kept.
 /// With `figures`, captions begin "Figure 2.1:", the number of the chapter and of the picture.
-fn xhtml(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>) -> String {
-    render(markdown, known, figures).0
+fn xhtml(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>, smart: bool) -> String {
+    render(markdown, known, figures, smart).0
 }
 
 /// A formula as MathML, which EPUB 3 readers show. Source that cannot be read is shown as written.
@@ -121,17 +129,17 @@ fn mathml(tex: &str, display: bool) -> String {
 }
 
 /// Like `xhtml`, and says whether the text has a formula, which the book's package file must declare.
-fn render(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>) -> (String, bool) {
-    render_lines(markdown, known, figures, false)
+fn render(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>, smart: bool) -> (String, bool) {
+    render_lines(markdown, known, figures, false, smart)
 }
 
 /// `render`, where with `lines` every line break typed is kept, as verse and addresses need.
-fn render_lines(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>, lines: bool) -> (String, bool) {
+fn render_lines(markdown: &str, known: &BTreeSet<String>, figures: Option<u32>, lines: bool, smart: bool) -> (String, bool) {
     let mut math = false;
     let mut events: Vec<Event> = Vec::new();
     let mut image: Option<(String, String, String)> = None;
     let mut count = 0;
-    for event in Parser::new_ext(markdown, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_MATH | Options::ENABLE_TABLES) {
+    for event in Parser::new_ext(markdown, options(smart)) {
         match event {
             Event::InlineMath(tex) if image.is_none() => {
                 math = true;
@@ -216,8 +224,8 @@ th, td { border: 1px solid #999; padding: 0.3em 0.6em; text-align: left; }\n\
 th { font-weight: bold; }\n";
 
 /// One page of front or back matter, as the body of an XHTML page, and whether it has a formula.
-fn matter_page(section: &Section, known: &BTreeSet<String>) -> (String, bool) {
-    let (text, math) = render_lines(&section.text, known, None, section.keeps_lines());
+fn matter_page(section: &Section, known: &BTreeSet<String>, smart: bool) -> (String, bool) {
+    let (text, math) = render_lines(&section.text, known, None, section.keeps_lines(), smart);
     let heading = if section.heading.is_empty() { String::new() } else { format!("<h1>{}</h1>\n", escape(&section.heading)) };
     (format!("<div class=\"matter {}\">{heading}{text}</div>\n", section.kind), math)
 }
@@ -227,6 +235,7 @@ fn add_matter(
     list: &[Section],
     first: usize,
     known: &BTreeSet<String>,
+    smart: bool,
     add: &mut impl FnMut(&str, &[u8], SimpleFileOptions) -> Result<()>,
     out: (&mut String, &mut String, &mut String),
 ) -> Result<usize> {
@@ -234,7 +243,7 @@ fn add_matter(
     let mut n = first;
     for section in list {
         let file = format!("m{n}.xhtml");
-        let (body, math) = matter_page(section, known);
+        let (body, math) = matter_page(section, known, smart);
         let title = if section.heading.is_empty() { section.kind } else { &section.heading };
         add(&format!("OEBPS/{file}"), page(title, &body).as_bytes(), SimpleFileOptions::default())?;
         let properties = if math { " properties=\"mathml\"" } else { "" };
@@ -320,17 +329,17 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
     }
     title_body.push_str("</div>\n");
     if !meta.front.trim().is_empty() {
-        title_body.push_str(&format!("<div class=\"front\">{}</div>\n", xhtml(&meta.front, &known, None)));
+        title_body.push_str(&format!("<div class=\"front\">{}</div>\n", xhtml(&meta.front, &known, None, meta.smart)));
     }
     add("OEBPS/title.xhtml", page(&meta.title, &title_body).as_bytes(), deflated)?;
     manifest.push_str("<item id=\"title\" href=\"title.xhtml\" media-type=\"application/xhtml+xml\"/>\n");
     spine.push_str("<itemref idref=\"title\"/>\n");
 
     let mut toc = String::new();
-    let mut next = add_matter(&meta.opening, 1, &known, &mut add, (&mut manifest, &mut spine, &mut toc))?;
+    let mut next = add_matter(&meta.opening, 1, &known, meta.smart, &mut add, (&mut manifest, &mut spine, &mut toc))?;
     // The contents is a page of the book, here, as well as the reading app's own list.
     spine.push_str("<itemref idref=\"nav\"/>\n");
-    next = add_matter(&meta.intro, next, &known, &mut add, (&mut manifest, &mut spine, &mut toc))?;
+    next = add_matter(&meta.intro, next, &known, meta.smart, &mut add, (&mut manifest, &mut spine, &mut toc))?;
     let mut open = false;
     for (i, chapter) in chapters.iter().enumerate() {
         if let Some(part) = &chapter.part {
@@ -346,7 +355,7 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
             open = true;
         }
         let file = format!("ch{}.xhtml", i + 1);
-        let (text, math) = render(&chapter.text, &known, chapter.figures);
+        let (text, math) = render(&chapter.text, &known, chapter.figures, meta.smart);
         let body = format!("<h1>{}</h1>\n{text}", escape(&chapter.heading));
         add(&format!("OEBPS/{file}"), page(&chapter.heading, &body).as_bytes(), deflated)?;
         let properties = if math { " properties=\"mathml\"" } else { "" };
@@ -357,7 +366,7 @@ pub fn build(meta: &Meta, chapters: &[Chapter], load: Load, modified: &str) -> R
     if open {
         toc.push_str("</ol></li>\n");
     }
-    add_matter(&meta.closing, next, &known, &mut add, (&mut manifest, &mut spine, &mut toc))?;
+    add_matter(&meta.closing, next, &known, meta.smart, &mut add, (&mut manifest, &mut spine, &mut toc))?;
 
     for (i, (name, bytes, mime)) in found.iter().enumerate() {
         add(&format!("OEBPS/images/{name}"), bytes, deflated)?;
@@ -389,7 +398,7 @@ mod tests {
     use std::io::Read;
 
     fn meta() -> Meta {
-        Meta { title: "A & B".into(), subtitle: "".into(), author: "Ann".into(), front: "For <Bo>.".into(), cover: "cover.png".into(), opening: vec![], intro: vec![], closing: vec![] }
+        Meta { title: "A & B".into(), subtitle: "".into(), author: "Ann".into(), front: "For <Bo>.".into(), cover: "cover.png".into(), opening: vec![], intro: vec![], closing: vec![], smart: false }
     }
 
     fn read(zip: &[u8], name: &str) -> String {
@@ -402,11 +411,11 @@ mod tests {
     #[test]
     fn places_and_numbers_pictures() {
         let known: BTreeSet<String> = ["a.png".to_string()].into_iter().collect();
-        let html = xhtml("![x](images/a.png#w=50&a=right \"One\") ![y](images/a.png \"Two\") ![z](images/a.png) ![w](images/gone.png#w=50)", &known, Some(2));
+        let html = xhtml("![x](images/a.png#w=50&a=right \"One\") ![y](images/a.png \"Two\") ![z](images/a.png) ![w](images/gone.png#w=50)", &known, Some(2), false);
         assert!(html.contains("<span class=\"pic right\" style=\"width:50%\"><img src=\"images/a%2Epng\" alt=\"x\"/><span class=\"caption\">Figure 2.1: One</span></span>"), "{html}");
         assert!(html.contains("<span class=\"caption\">Figure 2.2: Two</span>"), "{html}");
         assert!(html.contains("<img src=\"images/a%2Epng\" alt=\"z\"/>") && html.contains("images/gone.png#w=50"), "{html}");
-        let plain = xhtml("![x](images/a.png \"One\")", &known, None);
+        let plain = xhtml("![x](images/a.png \"One\")", &known, None, false);
         assert!(plain.contains(">One</span>") && !plain.contains("Figure"), "{plain}");
     }
 
@@ -441,14 +450,14 @@ mod tests {
     #[test]
     fn writes_formulas_as_mathml() {
         let known = BTreeSet::new();
-        let (html, math) = render("Mass $E = mc^2$ here.\n\n$$\\text{path: } \\quad c^2 dt^2 - dx^2 = 0$$\n\nCosts $5 and $10.", &known, None);
+        let (html, math) = render("Mass $E = mc^2$ here.\n\n$$\\text{path: } \\quad c^2 dt^2 - dx^2 = 0$$\n\nCosts $5 and $10.", &known, None, false);
         assert!(math && html.contains("<math") && html.contains("xmlns=\"http://www.w3.org/1998/Math/MathML\""), "{html}");
         assert!(html.contains("<span class=\"math\"><math") && html.contains("display=\"block\""), "{html}");
         assert!(html.contains("<msup>") && !html.contains("&nbsp;") && !html.contains("<p><div"), "{html}");
         assert!(html.contains("Costs $5 and $10."), "{html}");
-        let (plain, none) = render("No formulas, only $5.", &known, None);
+        let (plain, none) = render("No formulas, only $5.", &known, None, false);
         assert!(!none && !plain.contains("<math"), "{plain}");
-        let (bad, _) = render("$\\frac{1$", &known, None);
+        let (bad, _) = render("$\\frac{1$", &known, None, false);
         assert!(bad.contains("frac"), "{bad}");
     }
 
@@ -469,15 +478,25 @@ mod tests {
 
     #[test]
     fn keeps_the_lines_of_verse_but_not_of_prose() {
-        let page = |kind| matter_page(&Section { kind, heading: String::new(), text: "One\ntwo".into() }, &BTreeSet::new()).0;
+        let page = |kind| matter_page(&Section { kind, heading: String::new(), text: "One\ntwo".into() }, &BTreeSet::new(), false).0;
         assert!(page("epigraph").contains("One<br />"));
         assert!(!page("thanks").contains("<br"));
     }
 
     #[test]
     fn writes_tables() {
-        let (html, _) = render("| Name | Age |\n|:--|--:|\n| Ann | 30 |\n|  | **7** |", &BTreeSet::new(), None);
+        let (html, _) = render("| Name | Age |\n|:--|--:|\n| Ann | 30 |\n|  | **7** |", &BTreeSet::new(), None, false);
         assert!(html.contains("<table>") && html.contains("<th style=\"text-align: left\">Name</th>") && html.contains("<td style=\"text-align: right\">30</td>"), "{html}");
         assert!(html.contains("<strong>7</strong>"), "{html}");
+    }
+
+    #[test]
+    fn sets_curly_quotes_and_dashes_only_when_asked() {
+        let text = "He said \"hi\" -- it's 'fine'... `\"code\"`";
+        let (plain, _) = render(text, &BTreeSet::new(), None, false);
+        assert!(plain.contains("\"hi\" -- it's"), "{plain}");
+        let (smart, _) = render(text, &BTreeSet::new(), None, true);
+        assert!(smart.contains("“hi”") && smart.contains("it’s") && smart.contains("‘fine’") && smart.contains('–') && smart.contains('…'), "{smart}");
+        assert!(smart.contains("<code>\"code\"</code>"), "code is left alone: {smart}");
     }
 }

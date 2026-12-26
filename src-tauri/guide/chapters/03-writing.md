@@ -28,7 +28,7 @@ The chapter's own title is shown above the text, so start with the story itself,
 
 ## The three modes
 
-**Read**, **Write** and **Split** (Ctrl+1, Ctrl+2, Ctrl+3) change what you see. In Split, the preview follows you as you type and scroll, and you can also scroll it on its own; it returns to your place when you next type.
+The buttons along the top are pictures, to leave room for the text. Hold the pointer over one to see its name and its key. **Read**, **Write** and **Split** (Ctrl+1, Ctrl+2, Ctrl+3) are the book, the pen and the two panes, and change what you see. In Split, the preview follows you as you type and scroll, and you can also scroll it on its own; it returns to your place when you next type.
 
 ## Making the page yours
 

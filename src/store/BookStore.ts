@@ -1,3 +1,5 @@
+import type { PrintSetup } from "../paper";
+
 export interface AgentAccess {
   enabled: boolean;
   /** The program an agent starts (with `--mcp` and the book's folder). */
@@ -31,6 +33,8 @@ export interface BookInfo {
   cover: string;
   /** Captions of images begin "Figure 2.1:", numbered within each chapter. */
   numberFigures: boolean;
+  /** Curly quotes, dashes and ellipses in the preview, print and exports. The Markdown is kept as typed. */
+  smartPunctuation: boolean;
   /** Words to write a day; 0 for no goal. */
   dailyGoal: number;
   /** Words in the finished book; 0 for none. */
@@ -256,6 +260,7 @@ export interface BookStore {
   /** Deletes them (after a backup) and resolves to how many. */
   removeUnusedImages(): Promise<number>;
   setNumberFigures(on: boolean): Promise<void>;
+  setSmartPunctuation(on: boolean): Promise<void>;
   chooseImage(): Promise<string | null>;
   /** Copies the chosen file into the book. Resolves to its name in `images`. */
   addImage(): Promise<string>;
@@ -269,7 +274,8 @@ export interface BookStore {
   /** Asks where to save. Resolves to null if cancelled. */
   exportDocx(): Promise<Exported | null>;
   /** Opens the system print dialog for the page. */
-  print(): Promise<void>;
+  /** Prints on the given paper. Resolves to the PDF's path when it was saved without the system dialog. */
+  print(setup: PrintSetup): Promise<string | null>;
   /** Resolves to the path of the backup holding the current book. */
   backUp(): Promise<string>;
 }

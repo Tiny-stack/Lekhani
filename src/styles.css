@@ -181,6 +181,7 @@ dialog form > p { overflow-wrap: anywhere; }
 dialog .buttons { justify-content: flex-end; margin-top: 1rem; }
 
 button[aria-pressed="true"]:not([aria-label]) { background: var(--hover); color: var(--accent); }
+.toolbar button.icon[aria-pressed="true"] { background: var(--hover); color: var(--accent); }
 
 .panes { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }
 .panes.split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
@@ -241,32 +242,32 @@ dialog.history[open] { display: flex; flex-direction: column; gap: 0.7rem; }
 .notice.info { color: var(--muted); overflow-wrap: anywhere; }
 
 .print { display: none; }
-@page { margin: 22mm 20mm; }
 @media print {
   :root, :root[data-theme] { color-scheme: light; --bg: #fff; --text: #000; --muted: #444; --line: #999; --accent: #000; }
   html, body { background: #fff; color: #000; overflow: visible; height: auto; }
   #root > * { display: none !important; }
   #root .app { display: block !important; height: auto; }
   .app > * { display: none !important; }
-  .app > .print { display: block !important; font-family: var(--writing-font); font-size: 11.5pt; line-height: 1.55; }
+  .app > .print { display: block !important; font-family: var(--print-font, var(--writing-font)); font-size: var(--print-size, 11.5pt); line-height: var(--print-line, 1.55); }
   .print .cover { text-align: center; }
-  .print .cover img { max-width: 100%; max-height: 21cm; }
-  .print .title-page { text-align: center; padding-top: 30vh; }
+  .print .cover { line-height: 0; }
+  .print .cover img { display: block; margin: 0 auto; max-width: 100%; max-height: var(--ph, 230mm); }
+  .print .title-page { text-align: center; padding-top: calc(var(--ph, 230mm) * 0.28); }
   .print .book-name { font-size: 2.4em; margin: 0; }
   .print .subtitle { font-size: 1.3em; font-style: italic; margin: 0.8em 0 0; }
   .print .author { font-size: 1.15em; margin: 3em 0 0; }
-  .print .front { padding-top: 6cm; break-inside: avoid; text-align: center; font-style: italic; }
+  .print .front { padding-top: calc(var(--ph, 230mm) * 0.24); break-inside: avoid; text-align: center; font-style: italic; }
   .print .matter { break-inside: avoid; }
   .print .matter.note, .print .matter.thanks, .print .matter.about { break-inside: auto; }
-  .print .matter.copyright { padding-top: 11cm; font-size: 0.85em; }
-  .print .matter.dedication, .print .matter.epigraph { padding-top: 6cm; text-align: center; font-style: italic; }
-  .print .matter.epigraph { padding-top: 5cm; }
+  .print .matter.copyright { padding-top: calc(var(--ph, 230mm) * 0.45); font-size: 0.85em; }
+  .print .matter.dedication, .print .matter.epigraph { padding-top: calc(var(--ph, 230mm) * 0.24); text-align: center; font-style: italic; }
+  .print .matter.epigraph { padding-top: calc(var(--ph, 230mm) * 0.2); }
   .print .contents ol { list-style: none; padding: 0; margin: 0 auto; max-width: 28em; }
   .print .contents li { padding: 0.3em 0; }
   .print .contents a { text-decoration: none; }
   .print .contents li.starts-part { padding-top: 1em; }
   .print .part-name { display: block; margin-bottom: 0.3em; }
-  .print .part-page { text-align: center; padding-top: 35vh; }
+  .print .part-page { text-align: center; padding-top: calc(var(--ph, 230mm) * 0.3); }
   .print .part-page h1 { font-size: 2em; margin: 0; }
   .print section { break-before: page; }
   .print h2.chapter-title { text-align: center; font-size: 1.5em; margin: 0 0 2em; }
@@ -275,13 +276,14 @@ dialog.history[open] { display: flex; flex-direction: column; gap: 0.7rem; }
   .print hr { border: 0; border-top: 1px solid #999; width: 8rem; margin: 1.8em auto; }
   .print .direction { text-align: center; font-style: italic; }
   .print a { color: inherit; }
-  .print img { max-width: 100%; max-height: 22cm; }
+  .print img { max-width: 100%; max-height: calc(var(--ph, 230mm) * 0.85); }
   .print figure { margin: 1em 0; text-align: center; break-inside: avoid; }
   .print figcaption { margin-top: 0.4em; font-size: 0.85em; font-style: italic; }
   .print pre { white-space: pre-wrap; }
 }
 
-.toolbar .icon svg { width: 1em; height: 1em; vertical-align: -0.125em; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; }
+.toolbar svg { width: 1.15em; height: 1.15em; vertical-align: -0.2em; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
+.toolbar summary .count { font-size: 0.85em; }
 .zoom { display: flex; align-items: center; gap: 0.3rem; }
 .zoom span { flex: 1; }
 .replace label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem; }

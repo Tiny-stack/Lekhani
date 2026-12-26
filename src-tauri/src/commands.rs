@@ -606,6 +606,11 @@ pub fn remove_unused_images(state: State<OpenBook>) -> Result<usize> {
 }
 
 #[tauri::command]
+pub fn set_smart_punctuation(state: State<OpenBook>, on: bool) -> Result<()> {
+    state.with(|b| b.set_smart_punctuation(on))
+}
+
+#[tauri::command]
 pub fn set_number_figures(state: State<OpenBook>, on: bool) -> Result<()> {
     state.with(|b| b.set_number_figures(on))
 }
@@ -629,32 +634,99 @@ pub fn serve_image(app: &AppHandle, url_path: &str) -> Response<Vec<u8>> {
     .unwrap_or_default()
 }
 
-/// Opens the system print dialog, which can also save a PDF.
-#[tauri::command]
-pub fn print_page(window: WebviewWindow) -> Result<()> {
-    print(&window).map_err(|e| Error::Io(e.to_string()))
+/// The paper and margins a book is printed on, chosen in the app, in millimetres.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintSetup {
+    width: f64,
+    height: f64,
+    top: f64,
+    bottom: f64,
+    /// The margin by the binding, and the one by the outer edge. Page 1 is a right-hand page.
+    inner: f64,
+    outer: f64,
+    /// Save a PDF without the system dialog, instead of opening it.
+    to_file: bool,
 }
 
-/// WebKitGTK ignores the margins written in the style sheet, so they are given to the print itself.
+/// Prints on the paper chosen in the app: through the system dialog, which can also save a PDF,
+/// or straight to a PDF file the writer names. Resolves to that file's path, or `None` if the writer cancels.
+#[tauri::command]
+pub async fn print_page(app: AppHandle, window: WebviewWindow, setup: PrintSetup) -> Result<Option<String>> {
+    let file = if setup.to_file {
+        let chosen = app.dialog().file().set_title("Save as PDF").add_filter("PDF", &["pdf"]).blocking_save_file();
+        match chosen {
+            Some(chosen) => Some(chosen.into_path().map_err(|e| Error::Invalid(e.to_string()))?),
+            None => return Ok(None),
+        }
+    } else {
+        None
+    };
+    print(&window, &setup, file.clone()).await.map_err(Error::Io)?;
+    if let Some(file) = &file {
+        // Left-hand pages have the wide margin on the right: they are moved over in the finished file.
+        crate::pdf::shift_even_pages(file, setup.outer - setup.inner)?;
+    }
+    Ok(file.map(|f| f.display().to_string()))
+}
+
+/// WebKitGTK ignores the page size and margins written in the style sheet, so they are given to the print itself.
 #[cfg(target_os = "linux")]
-fn print(window: &WebviewWindow) -> tauri::Result<()> {
-    window.with_webview(|webview| {
-        use gtk::Unit::Mm;
-        use webkit2gtk::PrintOperationExt;
-        let setup = gtk::PageSetup::new();
-        setup.set_top_margin(22.0, Mm);
-        setup.set_bottom_margin(22.0, Mm);
-        setup.set_left_margin(20.0, Mm);
-        setup.set_right_margin(20.0, Mm);
-        let operation = webkit2gtk::PrintOperation::new(&webview.inner());
-        operation.set_page_setup(&setup);
-        operation.run_dialog(None::<&gtk::Window>);
-    })
+async fn print(window: &WebviewWindow, setup: &PrintSetup, file: Option<PathBuf>) -> std::result::Result<(), String> {
+    use gtk::Unit::Mm;
+    use webkit2gtk::PrintOperationExt;
+    let (done, finished) = std::sync::mpsc::channel::<std::result::Result<(), String>>();
+    let (width, height, top, bottom) = (setup.width, setup.height, setup.top, setup.bottom);
+    // In a file the margins are as chosen on a right-hand page; to a printer every page is alike.
+    let (left, right) = if file.is_some() { (setup.inner, setup.outer) } else { ((setup.inner + setup.outer) / 2.0, (setup.inner + setup.outer) / 2.0) };
+    window
+        .with_webview(move |webview| {
+            let paper = gtk::PaperSize::new_custom("lekhani", "Book", width, height, Mm);
+            let page = gtk::PageSetup::new();
+            page.set_paper_size(&paper);
+            page.set_top_margin(top, Mm);
+            page.set_bottom_margin(bottom, Mm);
+            page.set_left_margin(left, Mm);
+            page.set_right_margin(right, Mm);
+            let operation = webkit2gtk::PrintOperation::new(&webview.inner());
+            operation.set_page_setup(&page);
+            match file {
+                Some(file) => {
+                    let settings = gtk::PrintSettings::new();
+                    settings.set_printer("Print to File");
+                    settings.set("output-file-format", Some("pdf"));
+                    // A file address, with spaces and the like written as such addresses write them.
+                    let Ok(address) = url::Url::from_file_path(&file) else {
+                        let _ = done.send(Err("the file name is not usable".into()));
+                        return;
+                    };
+                    settings.set("output-uri", Some(address.as_str()));
+                    operation.set_print_settings(&settings);
+                    let failed = done.clone();
+                    operation.connect_failed(move |_, e| {
+                        let _ = failed.send(Err(e.to_string()));
+                    });
+                    operation.connect_finished(move |_| {
+                        let _ = done.send(Ok(()));
+                    });
+                    operation.print();
+                }
+                None => {
+                    operation.run_dialog(None::<&gtk::Window>);
+                    let _ = done.send(Ok(()));
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || finished.recv().unwrap_or(Err("the print did not start".into())))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(not(target_os = "linux"))]
-fn print(window: &WebviewWindow) -> tauri::Result<()> {
-    window.print()
+async fn print(window: &WebviewWindow, _setup: &PrintSetup, _file: Option<PathBuf>) -> std::result::Result<(), String> {
+    // The system dialog chooses the paper; the page's own style sheet sets its size and margins.
+    window.print().map_err(|e| e.to_string())
 }
 
 /// Resolves to the path of the backup holding the current book.

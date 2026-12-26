@@ -6,11 +6,13 @@ import { create } from "zustand";
 import { anchorOf } from "./comments";
 import { copyrightText, pages, type Page } from "./matter";
 import { flatten, moved, partLabel, step } from "./parts";
+import { choice, DEFAULT_MARGINS, DEFAULT_TEXT, PAPERS, setupFor, TEXT_FONTS, TEXT_SIZES, TEXT_SPACINGS, type PrintSetup } from "./paper";
 import { parseRange } from "./printRange";
 import { describe, imageMarkdown, placementOf, withPlacement, type Align, type Placement } from "./preview/images";
 import { ChapterSession, errorMessage } from "./session/ChapterSession";
 import { NOTES, STATUSES, type BookInfo, type Comment, type Mention, type NoteKind, type NoteMeta, type PartMeta, type Progress, type ChapterMeta, type Found, type SearchHit, type Status, type TrashedMeta, type Version } from "./store/BookStore";
 import { tauriBookStore as store } from "./store/tauriBookStore";
+import { FONTS } from "./view";
 
 export const session = new ChapterSession(store);
 
@@ -76,6 +78,12 @@ interface AppState {
     closing: Page[];
     titlePage: boolean;
     contents: boolean;
+    /** Curly quotes and real dashes. */
+    smart: boolean;
+    /** The paper, which the text is sized to. */
+    setup: PrintSetup;
+    /** How the text is set: a font family (empty for the one used for writing), a size in points, and the line height. */
+    text: { font: string; size: number; spacing: number };
     /** `part` is the part's heading, on the first printed chapter of each part. */
     chapters: { id: string; heading: string; text: string; part: string | null; figures: number | null }[];
   } | null;
@@ -1049,6 +1057,13 @@ export const setNumberFigures = (on: boolean) =>
     set({ info: on ? "Captions are numbered: Figure 2.1, 2.2… in each chapter, in the preview, print, EPUB and Word." : "Captions are not numbered." });
   });
 
+export const setSmartPunctuation = (on: boolean) =>
+  action(async () => {
+    await store.setSmartPunctuation(on);
+    await refresh();
+    set({ info: on ? "Quotes are set curly, -- as – and ... as …, in the preview, print, EPUB and Word. Your Markdown is not changed." : "Quotes and dashes are shown as typed." });
+  });
+
 export const exportBook = () => exportAs("markdown");
 export const exportEpub = () => exportAs("epub");
 export const exportDocx = () => exportAs("docx");
@@ -1077,6 +1092,8 @@ async function unloadedImages(images: HTMLImageElement[]) {
   return images.filter((image) => !image.complete || image.naturalWidth === 0);
 }
 
+const PRINT_KEY = "lekhani.print";
+
 export const printBook = () =>
   action(async () => {
     if (!(await saveFirst())) return;
@@ -1084,15 +1101,30 @@ export const printBook = () =>
     const present = get().chapters;
     let wanted = present;
     let matter = "both";
+    const saved = JSON.parse(localStorage.getItem(PRINT_KEY) ?? "{}") as { paper?: string; vertical?: string; inner?: string; outer?: string; to?: string; font?: string; size?: string; spacing?: string };
+    // Saving a PDF without the system's dialog is what Linux needs; elsewhere that dialog saves PDFs itself.
+    const canSave = /Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent);
+    let setup!: PrintSetup;
+    // What the dialogs show, kept as they are answered, so that coming back to one does not lose them.
+    let range = "all";
+    let paper = saved.paper ?? "a4";
+    let vertical = saved.vertical ?? DEFAULT_MARGINS.vertical;
+    let inner = saved.inner ?? DEFAULT_MARGINS.inner;
+    let outer = saved.outer ?? DEFAULT_MARGINS.outer;
+    let to = saved.to ?? "file";
+    let font: string = TEXT_FONTS.some((f) => f.id === saved.font) ? saved.font! : DEFAULT_TEXT.font;
+    let size = choice(TEXT_SIZES, saved.size, DEFAULT_TEXT.size);
+    let spacing = choice(TEXT_SPACINGS, saved.spacing, DEFAULT_TEXT.spacing);
     const first = Math.min(...present.map((c) => c.number));
     const last = Math.max(...present.map((c) => c.number));
-    let message = `Chapters ${first} to ${last}. Write all, a range such as 1-4 or 2-6, or several such as 1-3, 5.`;
+    const about = " Margins are in inches (or write 20mm, 2cm). The inner margin is by the binding: the left of right-hand pages, and the right of left-hand ones, as page 1 is on the right. Saved as a PDF file the pages alternate; sent to the print window every page gets the average of the two.";
+    let message = `Chapters ${first} to ${last}. Write all, a range such as 1-4 or 2-6, or several such as 1-3, 5.${about}`;
     for (;;) {
       const answer = await ask({
         title: "Print or save as PDF",
         message,
         fields: [
-          { label: "Chapters", initial: "all", optional: true },
+          { label: "Chapters", initial: range, optional: true },
           {
             label: "Front pages",
             initial: matter,
@@ -1104,19 +1136,56 @@ export const printBook = () =>
               { value: "none", label: "None" },
             ],
           },
+          { label: "Paper", initial: paper, optional: true, options: PAPERS.map((p) => ({ value: p.id, label: p.label })) },
+          { label: "Top and bottom margin (in)", initial: vertical },
+          { label: "Inner margin (in)", initial: inner },
+          { label: "Outer margin (in)", initial: outer },
+          ...(canSave
+            ? [{ label: "Send to", initial: to, optional: true, options: [{ value: "file", label: "A PDF file" }, { value: "printer", label: "The print window (a printer, or a PDF there)" }] }]
+            : []),
         ],
-        choices: [{ label: "Continue", value: "ok" }],
+        choices: [
+          { label: "Continue", value: "ok" },
+          { label: "Text options…", value: "text" },
+        ],
       });
       if (!answer) return;
-      matter = answer.inputs[1];
-      const range = parseRange(answer.inputs[0]);
-      if (!range.ok) {
-        message = range.error;
+      [range, matter, paper, vertical, inner, outer] = answer.inputs;
+      if (canSave) to = answer.inputs[6];
+      else to = "printer";
+      if (answer.choice === "text") {
+        const text = await ask({
+          title: "Text in the printed book",
+          message: "The usual choices are marked. They apply to this book's PDF and print, and are remembered.",
+          fields: [
+            { label: "Font", initial: font, optional: true, options: TEXT_FONTS.map((f) => ({ value: f.id, label: f.id === DEFAULT_TEXT.font ? `${f.label} (usual)` : f.label })) },
+            { label: "Text size", initial: String(size), optional: true, options: TEXT_SIZES.map((n) => ({ value: String(n), label: `${n} pt${n === DEFAULT_TEXT.size ? " (usual)" : ""}` })) },
+            { label: "Line spacing", initial: String(spacing), optional: true, options: TEXT_SPACINGS.map((n) => ({ value: String(n), label: `${n}${n === DEFAULT_TEXT.spacing ? " (usual)" : ""}` })) },
+          ],
+          choices: [{ label: "Done", value: "ok" }],
+        });
+        if (text) {
+          font = text.inputs[0];
+          size = choice(TEXT_SIZES, text.inputs[1], DEFAULT_TEXT.size);
+          spacing = choice(TEXT_SPACINGS, text.inputs[2], DEFAULT_TEXT.spacing);
+        }
         continue;
       }
-      wanted = present.filter((c) => range.numbers(c.number));
+      const made = setupFor(paper, vertical, inner, outer, to === "file");
+      if (typeof made === "string") {
+        message = `${made}${about}`;
+        continue;
+      }
+      setup = made;
+      localStorage.setItem(PRINT_KEY, JSON.stringify({ paper, vertical, inner, outer, to, font, size: String(size), spacing: String(spacing) }));
+      const parsed = parseRange(range);
+      if (!parsed.ok) {
+        message = `${parsed.error}${about}`;
+        continue;
+      }
+      wanted = present.filter((c) => parsed.numbers(c.number));
       if (wanted.length) break;
-      message = `There are no chapters in that range. The chapters are ${first} to ${last}.`;
+      message = `There are no chapters in that range. The chapters are ${first} to ${last}.${about}`;
     }
     const chapters = [];
     let inPart = "";
@@ -1144,6 +1213,9 @@ export const printBook = () =>
         // The end pages belong with the whole book, not with a few chapters of it.
         closing: wanted.length === present.length ? closing : [],
         titlePage: withFront,
+        smart: get().book!.smartPunctuation,
+        setup,
+        text: { font: font === "editor" ? "" : FONTS[font as keyof typeof FONTS], size, spacing },
         contents: matter === "both" || matter === "contents",
         chapters,
       },
@@ -1159,5 +1231,10 @@ export const printBook = () =>
       });
       if (!answer) return;
     }
-    await store.print();
+    try {
+      const saved = await store.print(setup);
+      if (saved) set({ info: `Saved the PDF to ${saved}` });
+    } catch (e) {
+      set({ notice: `Could not print: ${errorMessage(e)}` });
+    }
   });

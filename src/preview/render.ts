@@ -4,6 +4,16 @@ import { parseTarget } from "./images";
 import { mathPlugin, showMath } from "./math";
 
 const md = new MarkdownIt({ html: true, linkify: false, typographer: false }).use(mathPlugin);
+// "Typographer" would also turn (c) into ©; only the quotes are wanted, and the dashes and dots below.
+md.disable("replacements");
+md.core.ruler.after("smartquotes", "smart_dashes", (state) => {
+  if (!state.md.options.typographer) return;
+  for (const token of state.tokens) {
+    for (const child of token.children ?? []) {
+      if (child.type === "text") child.content = child.content.replace(/---/g, "—").replace(/--/g, "–").replace(/\.\.\./g, "…");
+    }
+  }
+});
 
 interface Env {
   /** The id of the note a link names, if there is one. */
@@ -77,7 +87,9 @@ export function renderMarkdown(
   noteId?: (title: string) => string | undefined,
   figures?: number,
   lines?: boolean,
+  smart?: boolean,
 ): string {
+  md.set({ typographer: !!smart });
   const clean = DOMPurify.sanitize(md.render(source, { noteId, lines } satisfies Env), {
     USE_PROFILES: { html: true },
     FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select"],

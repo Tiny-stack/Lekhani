@@ -1,6 +1,7 @@
 import * as app from "../bookApp";
 import { locate } from "../comments";
 import type { Comment } from "../store/BookStore";
+import { Icon } from "./Icons";
 import { closeMenu, Menu } from "./Menu";
 
 interface Props {
@@ -34,7 +35,7 @@ export function Comments({ comments, text, menuKey, onAdd, onGo }: Props) {
   const open = comments.filter((c) => !c.resolved);
   const done = comments.filter((c) => c.resolved);
   return (
-    <Menu key={menuKey} label={open.length ? `Comments ${open.length}` : "Comments"} title="Comments on this text" className="comments-menu">
+    <Menu key={menuKey} label={<><Icon name="comments" />{open.length > 0 && <span className="count"> {open.length}</span>}</>} title="Comments on this text" className="comments-menu">
       <button onClick={(e) => { closeMenu(e); onAdd(); }} title="Select words in the text first">Comment on the selection…</button>
       {comments.length === 0 && <p className="muted hint">No comments yet. Select words, right-click and choose Comment.</p>}
       {open.map((c) => <Item key={c.id} c={c} text={text} onGo={onGo} />)}

@@ -27,6 +27,7 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 ureq = { version = "2", default-features = false, features = ["tls"] }
 url = "2"
 pulldown-latex = "0.8.0"
+lopdf = { version = "0.34", default-features = false, features = ["nom_parser"] }
 
 [profile.release]
 lto = true

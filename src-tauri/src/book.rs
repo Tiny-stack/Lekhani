@@ -103,6 +103,9 @@ struct Settings {
     /// Captions of images begin "Figure 2.1:", numbered within each chapter.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     number_figures: bool,
+    /// Curly quotes, dashes and ellipses in the exports, the preview and print; the Markdown is kept as typed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    smart_punctuation: bool,
 }
 
 const LONGEST_NAME: usize = 200;
@@ -193,6 +196,7 @@ pub struct BookInfo {
     pub matter: Matter,
     pub cover: String,
     pub number_figures: bool,
+    pub smart_punctuation: bool,
     pub daily_goal: u32,
     pub target: u32,
     pub deadline: String,
@@ -394,6 +398,7 @@ impl Book {
             matter: m.settings.matter,
             cover: m.settings.cover,
             number_figures: m.settings.number_figures,
+            smart_punctuation: m.settings.smart_punctuation,
             daily_goal: m.settings.daily_goal,
             target: m.settings.target,
             deadline: m.settings.deadline,
@@ -464,6 +469,13 @@ impl Book {
             m.settings.daily_goal = daily;
             m.settings.target = target;
             m.settings.deadline = deadline.to_string();
+            Ok(())
+        })
+    }
+
+    pub fn set_smart_punctuation(&self, on: bool) -> Result<()> {
+        self.update(|m| {
+            m.settings.smart_punctuation = on;
             Ok(())
         })
     }
@@ -854,6 +866,7 @@ impl Book {
             opening,
             intro,
             closing,
+            smart: s.smart_punctuation,
         };
         let modified = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
         let (bytes, missing) = build(&meta, &chapters, &|name| images::load(&self.root, name), &modified)?;
